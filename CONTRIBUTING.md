@@ -6,7 +6,7 @@ Lee primero `AGENTS.md` y `README.md`.
 
 1. Rama descriptiva desde `main`.
 2. `cd backend && uv run ruff check && uv run mypy && uv run pytest`.
-3. `cd frontend && pnpm check && pnpm test && pnpm exec playwright test`.
+3. `bun run check && bun run test && bun run test:e2e`.
 4. Si cambiaste la API: regenera el contrato
    (`make export-openapi`) y el cliente TS (`scripts/gen-api-client.sh`).
 5. Si cambiaste el esquema de datos: migración Alembic up **y** down.

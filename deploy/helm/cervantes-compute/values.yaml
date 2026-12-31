@@ -1,0 +1,118 @@
+# File: deploy/helm/cervantes-compute/values.yaml
+# Purpose: Default values for cervantes-compute chart (preparation only; do not apply).
+# Backlinks: templates/deployment.yaml, templates/secret.yaml, templates/configmap.yaml
+# Last: 2025-12-30
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/eduardez/cervantes-compute
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 3000
+  targetPort: 3000
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  path: /metrics
+  labels: {}
+
+postgres:
+  host: cervantes-compute-postgres
+  port: 5432
+  database: ventero
+  username: ventero
+  existingSecret: cervantes-compute-db
+  passwordKey: password
+
+env:
+  APP_ENV: production
+  PORT: "3000"
+  HOST: "0.0.0.0"
+  DISCORD_OAUTH_REDIRECT_URI: "https://compute.cervanteslabs.org/api/v1/auth/callback"
+  CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8000"
+
+secrets:
+  existingSecret: cervantes-compute-secrets
+  # Keep false in Git; provide values via secure CI/secret manager at install time.
+  create: false
+  values: {}
+  secretKey: SECRET_KEY
+  discordClientId: DISCORD_CLIENT_ID
+  discordClientSecret: DISCORD_CLIENT_SECRET
+  discordGuildId: DISCORD_GUILD_ID
+  clearmlApiAccessKey: CLEARML_API_ACCESS_KEY
+  clearmlApiSecretKey: CLEARML_API_SECRET_KEY
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+networkPolicy:
+  enabled: true
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 3000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 3000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cervantes-compute-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: clearml
+      ports:
+        - protocol: TCP
+          port: 8000

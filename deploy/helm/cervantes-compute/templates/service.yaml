@@ -1,0 +1,19 @@
+# File: deploy/helm/cervantes-compute/templates/service.yaml
+# Purpose: ClusterIP Service for cervantes-compute HTTP and metrics.
+# Backlinks: templates/deployment.yaml, templates/servicemonitor.yaml
+# Last: 2025-12-30
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cervantes-compute.fullname" . }}
+  labels:
+    {{- include "cervantes-compute.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+  selector:
+    {{- include "cervantes-compute.selectorLabels" . | nindent 4 }}

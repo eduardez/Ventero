@@ -1,0 +1,126 @@
+/**
+ * File: tests/domain-logic.test.ts
+ * Purpose: Fast unit checks for state machine, trust placement, manifest
+ *          validation and RBAC capability matrix.
+ * Backlinks: src/lib/schemas/domain.ts, src/lib/server/jobs/manifest.ts
+ * Last: 2025-12-30
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  canPlace,
+  canTransition,
+  ROLE_CAPABILITIES,
+  type TrustProfile,
+} from '$lib/schemas/domain';
+import { parseManifest, resolveRuntimeImage, RUNTIME_CATALOG } from '$lib/server/jobs/manifest';
+import { createSession, deleteSessionsForUser, getSession } from '$lib/server/auth/session';
+
+describe('job state machine', () => {
+  it('allows only declared transitions', () => {
+    expect(canTransition('PENDING_REVIEW', 'APPROVED')).toBe(true);
+    expect(canTransition('PENDING_REVIEW', 'RUNNING')).toBe(false);
+    expect(canTransition('COMPLETED', 'RUNNING')).toBe(false);
+    expect(canTransition('FAILED', 'QUEUED')).toBe(true);
+    expect(canTransition('RUNNING', 'CANCELLING')).toBe(true);
+    expect(canTransition('CANCELLING', 'CANCELLED')).toBe(true);
+    expect(canTransition('REJECTED', 'APPROVED')).toBe(false);
+  });
+});
+
+describe('trust placement matrix', () => {
+  it('matches the hard policy', () => {
+    const allowed: Array<[TrustProfile, TrustProfile, boolean]> = [
+      ['TRUSTED_SMOKE', 'TRUSTED_SMOKE', true],
+      ['TRUSTED_SMOKE', 'DEDICATED_SECURE', false],
+      ['REVIEWED_RESEARCH', 'DEDICATED_SECURE', true],
+      ['REVIEWED_RESEARCH', 'TRUSTED_SMOKE', false],
+      ['DEDICATED_SECURE', 'DEDICATED_SECURE', true],
+      ['DEDICATED_SECURE', 'REVIEWED_RESEARCH', false],
+      ['QUARANTINED', 'DEDICATED_SECURE', false],
+    ];
+    for (const [job, worker, expected] of allowed) {
+      expect(canPlace(job, worker)).toBe(expected);
+    }
+  });
+});
+
+describe('manifest contract', () => {
+  const valid = {
+    version: 1,
+    kind: 'smoke',
+    image: 'pytorch-2-7-cuda12',
+    entrypoint: 'train.py',
+    params: { lr: 0.01, seed: 42 },
+    resources: { cpu: 4, ram_gb: 16, gpu: 1 },
+    max_runtime_minutes: 10,
+  };
+
+  it('accepts a valid v1 manifest', () => {
+    const parsed = parseManifest(valid);
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.image).toContain('pytorch');
+    expect(parsed.hash).toHaveLength(64);
+  });
+
+  it('rejects traversal and smoke overrun; flags unknown alias', () => {
+    expect(parseManifest({ ...valid, image: 'not-real-alias' }).issues.length).toBeGreaterThan(0);
+    expect(() =>
+      parseManifest({ ...valid, entrypoint: '../escape.py' })
+    ).toThrow();
+    expect(() =>
+      parseManifest({ ...valid, max_runtime_minutes: 11 })
+    ).toThrow();
+    expect(() =>
+      parseManifest({ ...valid, resources: { cpu: 4, ram_gb: 16, gpu: 2 } })
+    ).toThrow();
+  });
+
+  it('flags allow-list violations as issues without throwing', () => {
+    const parsed = parseManifest({ ...valid, dataset: 'private-dataset' });
+    expect(parsed.issues.some((i) => i.includes('dataset'))).toBe(true);
+  });
+
+  it('resolves only catalog-exact image references, aliases and digests', () => {
+    const runtime = RUNTIME_CATALOG['pytorch-2-7-cuda12'];
+    expect(resolveRuntimeImage('pytorch-2-7-cuda12')).toEqual({
+      alias: 'pytorch-2-7-cuda12',
+      image: runtime.image,
+      digest: runtime.digest,
+    });
+    expect(resolveRuntimeImage(runtime.image, runtime.digest).alias).toBe('pytorch-2-7-cuda12');
+    expect(resolveRuntimeImage(undefined, runtime.digest).alias).toBe('pytorch-2-7-cuda12');
+    expect(() => resolveRuntimeImage('evil/image:latest')).toThrow(/unknown runtime image/);
+    expect(() => resolveRuntimeImage(runtime.image, 'sha256:' + '0'.repeat(64))).toThrow(/unknown runtime digest/);
+    expect(() => resolveRuntimeImage('evil/image:latest')).toThrow();
+  });
+});
+
+describe('session revocation', () => {
+  it('drops all sessions for a suspended principal only', () => {
+    const a1 = createSession({ userId: 'u-a', username: 'a', role: 'researcher', guildId: 'g' });
+    const a2 = createSession({ userId: 'u-a', username: 'a', role: 'researcher', guildId: 'g' });
+    const b1 = createSession({ userId: 'u-b', username: 'b', role: 'researcher', guildId: 'g' });
+    expect(deleteSessionsForUser('u-a')).toBe(2);
+    expect(getSession(a1.id)).toBeNull();
+    expect(getSession(a2.id)).toBeNull();
+    expect(getSession(b1.id)?.userId).toBe('u-b');
+  });
+});
+
+describe('RBAC capability matrix', () => {
+  it('admin holds all; outsider holds none', () => {
+    expect(ROLE_CAPABILITIES.admin).toContain('users:manage');
+    expect(ROLE_CAPABILITIES.admin).toContain('jobs:approve');
+    expect(ROLE_CAPABILITIES.outsider).toEqual([]);
+  });
+  it('reviewer cannot write config or manage users', () => {
+    expect(ROLE_CAPABILITIES.reviewer).not.toContain('config:write');
+    expect(ROLE_CAPABILITIES.reviewer).not.toContain('users:manage');
+    expect(ROLE_CAPABILITIES.reviewer).toContain('jobs:approve');
+  });
+  it('researcher creates and reads own but not any', () => {
+    expect(ROLE_CAPABILITIES.researcher).toContain('jobs:create');
+    expect(ROLE_CAPABILITIES.researcher).not.toContain('jobs:read:any');
+  });
+});

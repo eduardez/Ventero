@@ -1,0 +1,8 @@
+# File: configs/runtimes.example.yaml
+# Purpose: Runtime image catalog; alias-only references in manifests, pinned by digest.
+# Backlinks: src/lib/server/jobs/manifest.ts (RUNTIME_CATALOG)
+# Last: 2025-12-30
+runtimes:
+  pytorch-2-7-cuda12:
+    image: pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime
+    digest: sha256:2b59b1b91885677814f78be1f8df48a25d5dc952eb6580eaecfefca510f9afd3

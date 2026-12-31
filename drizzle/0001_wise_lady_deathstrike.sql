@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "resource_reservations_active_worker_unique" ON "resource_reservations" USING btree ("worker_id") WHERE "resource_reservations"."active" = true;

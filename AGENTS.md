@@ -21,26 +21,27 @@ Convenciones para agentes que trabajan en este repositorio.
    auditoría). ClearML es el backend de ejecución, no la fuente de verdad.
 5. Fail-closed: Discord caído ⇒ operaciones privilegiadas denegadas.
    `X-Discord-User-ID` jamás autentica a nadie.
-6. `SIMULATION_MODE=true` en production ⇒ abort de arranque.
+6. ClearML caído o sin configurar ⇒ dispatch falla cerrado sin marcar el job
+   como encolado.
 
-## Backend (Python)
+## Backend (TypeScript / SvelteKit)
 
-- uv + Python 3.12. `uv run pytest`, `uv run ruff check`, `uv run mypy`.
-- Estructura: `config/`, `domain/` (puro, sin framework imports),
-  `ports/` (ABCs), `adapters/` (simulated, clearml, github, discord,
-  postgres), `security/`, `scheduling/`, `api/`.
-- Dominio no importa FastAPI/SQLAlchemy/ClearML. Adapters no contienen
-  lógica de negocio; servicios sí.
-- Toda mutación de estado de job pasa por `domain.job_state.can_transition`.
-- Alembic: migraciones en `backend/migrations/`, down obligatorio.
+- Full-stack: API en `src/routes/api/v1/`, servicios en `src/lib/server/`.
+- `src/lib/schemas/domain.ts` es la única fuente de estados, transiciones,
+  trust placement y capabilities; toda mutación de job pasa por
+  `canTransition` (vía `transitionJob`).
+- Checks: `bun run check`, `bun run lint:types`, `bun run test`.
+- Drizzle: esquema `src/lib/db/schema.ts`, migraciones en `drizzle/`
+  (`make db:generate`, `make db:migrate`, `make db:seed` vía
+  `scripts/seed-db.js`).
+- RBAC fail-closed: `resolveSession`/`requireCapability`; sin cookie → 401.
+  `X-Discord-User-ID` jamás autentica. Lifecycle: `src/routes/api/v1/jobs/[id]/[action]/+server.ts`.
 
 ## Frontend (SvelteKit)
 
-- pnpm + Svelte 5 + TS strict + Tailwind. `pnpm check`, `pnpm test`,
-  `pnpm exec playwright test`.
-- Cliente de API generado: `scripts/gen-api-client.sh`; regenerar al
-  cambiar el contrato OpenAPI, nunca editar a mano
-  (`frontend/src/lib/api/schema.d.ts`).
+- Bun + Svelte 5 + TS strict + Tailwind + TanStack Query.
+- Páginas en `src/routes/(dashboard)/`; UI strings en inglés.
+- `bun run check`, `bun run test`, `bun run test:e2e`.
 
 ## Tests
 

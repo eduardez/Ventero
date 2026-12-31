@@ -1,0 +1,23 @@
+# File: deploy/helm/cervantes-compute/templates/servicemonitor.yaml
+# Purpose: Optional Prometheus Operator ServiceMonitor for app metrics.
+# Backlinks: templates/service.yaml, values.yaml
+# Last: 2025-12-30
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "cervantes-compute.fullname" . }}
+  labels:
+    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "cervantes-compute.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: {{ .Values.serviceMonitor.path }}
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}

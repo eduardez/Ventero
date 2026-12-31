@@ -1,0 +1,470 @@
+/**
+ * File: src/lib/server/jobs/service.ts
+ * Purpose: Shared job API helpers — views, capability/ownership checks,
+ *          state-machine-guarded updates and append-only event/audit recording.
+ * Backlinks: src/routes/api/v1/jobs/**, src/lib/schemas/domain.ts, src/lib/db/schema.ts
+ * Last: 2025-12-30
+ */
+
+import { error, isHttpError } from '@sveltejs/kit';
+import { and, eq, lte, sql } from 'drizzle-orm';
+import { db, type DbTransaction } from '$lib/server/db';
+import {
+  auditEvents,
+  clearmlSync,
+  jobAttempts,
+  jobEvents,
+  jobs,
+  resourceReservations,
+  reviews,
+} from '$lib/db/schema';
+import {
+  canTransition,
+  type Capability,
+  type JobState,
+  type TrustProfile,
+} from '$lib/schemas/domain';
+import { hasCapability, requireCapability, resolveSession, type Session } from '$lib/server/auth';
+import { getClearMLClient, getClearMLConfig, type ClearMLClient } from '$lib/server/clearml/client';
+import { getQueueByName, type ClearMLQueue } from '$lib/server/clearml/queues';
+import { createTask, dequeueTask, enqueueTask, stopTask } from '$lib/server/clearml/tasks';
+import { parseManifest, type ParsedManifest } from '$lib/server/jobs/manifest';
+import { selectWorkerForJob } from '$lib/server/scheduler/policy';
+import type { WorkerRecord } from '$lib/server/workers/capabilities';
+
+export type JobRow = typeof jobs.$inferSelect;
+
+export interface JobView {
+  job_id: string;
+  display_id: string;
+  state: JobState;
+  owner: string;
+  repo: string;
+  commit_sha: string;
+  kind: string;
+  image_alias: string;
+  image_digest: string;
+  resources: Record<string, unknown>;
+  vram_gb_required: number;
+  needs_bf16: boolean;
+  priority: number;
+  trust_profile: string;
+  attempts: number;
+  manifest_hash: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function jobView(row: JobRow): JobView {
+  return {
+    job_id: row.id,
+    display_id: row.display_id,
+    state: row.state as JobState,
+    owner: row.owner_discord_user_id,
+    repo: row.repo,
+    commit_sha: row.commit_sha,
+    kind: row.kind,
+    image_alias: row.image,
+    image_digest: row.image_digest,
+    resources: (row.resources ?? {}) as Record<string, unknown>,
+    vram_gb_required: row.vram_gb_required,
+    needs_bf16: row.needs_bf16,
+    priority: row.priority,
+    trust_profile: row.trust_profile,
+    attempts: row.attempts,
+    manifest_hash: row.manifest_hash,
+    created_at: row.created_at.toISOString(),
+    updated_at: row.updated_at.toISOString(),
+  };
+}
+
+/** Fail-closed capability gate: session must hold `capability`. */
+export function requireCap(event: Parameters<ReturnType<typeof requireCapability>>[0], capability: Capability): Session {
+  return requireCapability(capability)(event);
+}
+
+/**
+ * Allow `anyCapability` for any holder, or `ownCapability` only when the caller
+ * owns the resource. Missing session -> 401; missing right -> 403.
+ */
+export function requireAnyOrOwn(
+  event: Parameters<ReturnType<typeof requireCapability>>[0],
+  anyCapability: Capability,
+  ownCapability: Capability,
+  ownerId: string
+): Session {
+  const session = resolveSession(event);
+  if (!session) throw error(401, 'Authentication required');
+  if (hasCapability(session.role, anyCapability)) return session;
+  if (hasCapability(session.role, ownCapability) && session.userId === ownerId) return session;
+  throw error(403, `Missing capability: ${anyCapability} or ownership with ${ownCapability}`);
+}
+
+/** Read gate for jobs/attempts/artifacts/logs of one job. */
+export function requireJobRead(
+  event: Parameters<ReturnType<typeof requireCapability>>[0],
+  ownerId: string
+): Session {
+  return requireAnyOrOwn(event, 'jobs:read:any', 'jobs:read:own', ownerId);
+}
+
+/** Read gate for the jobs collection: any-read or own-read (list is filtered). */
+export function requireJobListRead(event: Parameters<ReturnType<typeof requireCapability>>[0]): Session {
+  const session = resolveSession(event);
+  if (!session) throw error(401, 'Authentication required');
+  if (hasCapability(session.role, 'jobs:read:any') || hasCapability(session.role, 'jobs:read:own')) {
+    return session;
+  }
+  throw error(403, 'Missing capability: jobs:read:any or jobs:read:own');
+}
+
+export async function getJobOr404(id: string): Promise<JobRow> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw error(404, 'job not found');
+  }
+  const [row] = await db.select().from(jobs).where(eq(jobs.id, id)).limit(1);
+  if (!row) throw error(404, 'job not found');
+  return row;
+}
+
+export interface TransitionMeta {
+  eventType?: string;
+  actor?: string;
+  detail?: Record<string, unknown>;
+}
+
+/**
+ * Validate and apply a job state transition. Illegal transitions raise 409.
+ * Records a job_events row and an audit_events row in the same transaction.
+ */
+async function transitionJobTx(
+  tx: DbTransaction,
+  job: JobRow,
+  to: JobState,
+  meta: TransitionMeta = {}
+): Promise<JobRow> {
+  const from = job.state as JobState;
+  if (!canTransition(from, to)) {
+    throw error(409, `illegal transition ${from} -> ${to}`);
+  }
+  const now = new Date();
+  const [row] = await tx
+    .update(jobs)
+    .set({ state: to, updated_at: now })
+    .where(and(eq(jobs.id, job.id), eq(jobs.state, from)))
+    .returning();
+  if (!row) throw error(409, `job state changed concurrently (expected ${from})`);
+  const detail = { from_state: from, to_state: to, ...(meta.detail ?? {}) };
+  await tx.insert(jobEvents).values({
+    job_id: job.id,
+    event_type: meta.eventType ?? 'state_change',
+    detail,
+    occurred_at: now,
+  });
+  await tx.insert(auditEvents).values({
+    job_id: job.id,
+    user_id: meta.actor ?? null,
+    event_type: meta.eventType ?? 'job.state_change',
+    detail,
+    occurred_at: now,
+  });
+  return row;
+}
+
+export async function transitionJob(
+  job: JobRow,
+  to: JobState,
+  meta: TransitionMeta = {}
+): Promise<JobRow> {
+  return db.transaction((tx) => transitionJobTx(tx, job, to, meta));
+}
+
+/** VALIDATING -> PENDING_REVIEW, creating the pending review row. */
+export async function advanceValidation(job: JobRow, actor: string): Promise<JobRow> {
+  if (job.state !== 'VALIDATING') return job;
+  await db.insert(reviews).values({
+    job_id: job.id,
+    job_attempt_id: 'n/a',
+    decision: 'pending',
+    decision_detail: { requested_by: actor },
+    decided_by: actor,
+    resolved: false,
+  });
+  return transitionJob(job, 'PENDING_REVIEW', {
+    actor,
+    eventType: 'job.validated',
+    detail: { manifest_hash: job.manifest_hash },
+  });
+}
+export async function approveJob(job: JobRow, actor: string): Promise<JobRow> {
+  if (job.state !== 'PENDING_REVIEW') {
+    throw error(409, `cannot approve job in state ${job.state}`);
+  }
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const approved = await transitionJobTx(tx, job, 'APPROVED', {
+      actor,
+      eventType: 'job.approved',
+    });
+    await tx
+      .update(reviews)
+      .set({ decision: 'approved', decided_by: actor, resolved: true, resolved_at: now })
+      .where(and(eq(reviews.job_id, job.id), eq(reviews.resolved, false)));
+    return approved;
+  });
+}
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+export interface DispatchPreflight {
+  worker: WorkerRecord;
+  client: ClearMLClient;
+  queue: ClearMLQueue;
+}
+
+/** ClearML config, worker selection and queue lookup — no DB mutation. */
+export async function preflightDispatch(job: JobRow): Promise<DispatchPreflight> {
+  let parsedManifest: ParsedManifest;
+  try {
+    parsedManifest = parseManifest(JSON.parse(job.manifest_json));
+  } catch {
+    throw error(409, 'job manifest is invalid');
+  }
+
+  let client: ClearMLClient;
+  try {
+    getClearMLConfig();
+    client = getClearMLClient();
+  } catch (e) {
+    throw error(503, `ClearML dispatch unavailable: ${errorMessage(e)}`);
+  }
+
+  const selection = await selectWorkerForJob({
+    job_id: job.id,
+    owner_discord_id: job.owner_discord_user_id,
+    needs_bf16: job.needs_bf16,
+    vram_gb_required: Math.max(1, job.vram_gb_required),
+    trust_profile: job.trust_profile as TrustProfile,
+    dataset: parsedManifest.manifest.dataset ?? null,
+    created_at: job.created_at,
+  });
+  if (!selection.worker) {
+    const detail = selection.detail ? ` (${selection.detail})` : '';
+    throw error(409, `scheduling rejected: ${selection.reason}${detail}`);
+  }
+
+  let queue: ClearMLQueue | null;
+  try {
+    queue = await getQueueByName(selection.worker.queue, client);
+  } catch (e) {
+    if (isHttpError(e)) throw e;
+    throw error(503, `ClearML dispatch unavailable: ${errorMessage(e)}`);
+  }
+  if (!queue) throw error(503, `ClearML queue not found: ${selection.worker.queue}`);
+  return { worker: selection.worker, client, queue };
+}
+
+const DISPATCHABLE_STATES: ReadonlySet<string> = new Set([
+  'APPROVED',
+  'WAITING_FOR_RESOURCES',
+  'FAILED',
+  'TIMED_OUT',
+  'INTERRUPTED',
+]);
+
+/** Reject non-dispatchable states and exhausted attempt budgets before side effects. */
+export function assertDispatchable(job: JobRow): void {
+  if (!DISPATCHABLE_STATES.has(job.state)) {
+    throw error(409, `cannot dispatch job in state ${job.state}`);
+  }
+  if (job.attempts >= job.max_attempts) throw error(409, 'max attempts reached');
+}
+
+async function releaseReservation(jobId: string, workerId: string): Promise<void> {
+  await db
+    .update(resourceReservations)
+    .set({ active: false, updated_at: new Date() })
+    .where(
+      and(
+        eq(resourceReservations.job_id, jobId),
+        eq(resourceReservations.worker_id, workerId),
+        eq(resourceReservations.active, true)
+      )
+    );
+}
+
+/**
+ * Reserve the selected worker, enqueue a ClearML task, then mark the job QUEUED.
+ * Any ClearML failure releases the reservation and leaves the job state untouched.
+ */
+export async function dispatchJob(job: JobRow, actor: string, preflight: DispatchPreflight) {
+  assertDispatchable(job);
+
+  const now = new Date();
+  // Expired reservations stay active=true and would block the partial unique index.
+  await db
+    .update(resourceReservations)
+    .set({ active: false, updated_at: now })
+    .where(
+      and(
+        eq(resourceReservations.worker_id, preflight.worker.worker_id),
+        eq(resourceReservations.active, true),
+        lte(resourceReservations.expires_at, now)
+      )
+    );
+  // ponytail: fixed 120s reservation TTL; move to config when heartbeats exist.
+  const expiresAt = new Date(now.getTime() + 120_000);
+  const [claimed] = await db
+    .insert(resourceReservations)
+    .values({
+      job_id: job.id,
+      worker_id: preflight.worker.worker_id,
+      active: true,
+      expires_at: expiresAt,
+      created_at: now,
+      updated_at: now,
+    })
+    .onConflictDoNothing()
+    .returning({ worker_id: resourceReservations.worker_id });
+  if (!claimed) {
+    await recordJobEvent(
+      job.id,
+      'scheduling.rejected',
+      { reason: 'reservation-conflict', worker_id: preflight.worker.worker_id },
+      actor
+    );
+    throw error(409, 'scheduling rejected: reservation-conflict');
+  }
+
+  let taskId: string | null = null;
+  let enqueued = false;
+  try {
+    const task = await createTask(
+      {
+        name: job.display_id,
+        project: process.env.CLEARML_PROJECT ?? 'cervantes-compute',
+        comment: `Ventero job ${job.display_id}`,
+        tags: [job.id],
+      },
+      preflight.client
+    );
+    taskId = task.id;
+    await enqueueTask(task.id, preflight.queue.id, preflight.client);
+    enqueued = true;
+  } catch (e) {
+    if (taskId && !enqueued) {
+      // Best-effort remote cleanup; never mask the original ClearML failure.
+      try { await stopTask(taskId, preflight.client); } catch { /* ignore */ }
+    }
+    await releaseReservation(job.id, preflight.worker.worker_id);
+    const message = errorMessage(e);
+    await recordJobEvent(job.id, 'dispatch.failed', { backend: 'clearml', error: message }, actor);
+    if (isHttpError(e)) throw e;
+    throw error(503, `ClearML dispatch unavailable: ${message}`);
+  }
+
+  try {
+    const queued = await db.transaction(async (tx) => {
+      const at = new Date();
+      await tx.insert(jobAttempts).values({
+        job_id: job.id,
+        attempt_id: `att-${taskId}`,
+        attempt_number: job.attempts + 1,
+        state: 'QUEUED',
+        backend: 'clearml',
+        external_id: taskId,
+        started_at: at,
+        worker_id: preflight.worker.worker_id,
+      });
+      const [bumped] = await tx
+        .update(jobs)
+        .set({
+          assigned_worker_id: preflight.worker.worker_id,
+          attempts: job.attempts + 1,
+          updated_at: at,
+        })
+        .where(and(eq(jobs.id, job.id), eq(jobs.attempts, job.attempts)))
+        .returning({ id: jobs.id });
+      if (!bumped) throw error(409, `job changed concurrently (expected ${job.state})`);
+      await tx.insert(clearmlSync).values({
+        clearml_task_id: taskId,
+        job_id: job.id,
+        clearml_status: 'queued',
+        job_attempt_id: `att-${taskId}`,
+        worker_id: preflight.worker.worker_id,
+      });
+      let row = job;
+      if (job.state === 'APPROVED') {
+        row = await transitionJobTx(tx, row, 'WAITING_FOR_RESOURCES', {
+          actor,
+          eventType: 'job.waiting_for_resources',
+        });
+      }
+      return transitionJobTx(tx, row, 'QUEUED', {
+        actor,
+        eventType: 'job.queued',
+        detail: {
+          backend: 'clearml',
+          external_id: taskId,
+          queue: preflight.worker.queue,
+          worker_id: preflight.worker.worker_id,
+        },
+      });
+    });
+    const fresh = await getJobOr404(queued.id);
+    return {
+      job: fresh,
+      queued_at: new Date().toISOString(),
+      external_id: taskId,
+      worker_id: preflight.worker.worker_id,
+      queue: preflight.worker.queue,
+    };
+  } catch (e) {
+    await releaseReservation(job.id, preflight.worker.worker_id);
+    if (taskId && enqueued) {
+      // DB failure after enqueue: compensate remote task best-effort.
+      try { await dequeueTask(taskId, preflight.client); } catch { /* ignore */ }
+      try { await stopTask(taskId, preflight.client); } catch { /* ignore */ }
+    }
+    throw e;
+  }
+}
+
+export async function recordJobEvent(
+  jobId: string,
+  eventType: string,
+  detail: Record<string, unknown>,
+  actor?: string
+): Promise<void> {
+  await db.insert(jobEvents).values({ job_id: jobId, event_type: eventType, detail });
+  await db.insert(auditEvents).values({
+    job_id: jobId,
+    user_id: actor ?? null,
+    event_type: eventType,
+    detail,
+  });
+}
+
+/** Next CL-000001 display id from the highest existing suffix (no delete reuse). */
+export async function nextDisplayId(): Promise<string> {
+  const [row] = await db
+    .select({
+      value: sql<number>`coalesce(max(substring(${jobs.display_id} from 4)::int), 0)`,
+    })
+    .from(jobs);
+  return `CL-${String(Number(row?.value ?? 0) + 1).padStart(6, '0')}`;
+}
+
+/** Retry gate: owners may retry their own job; non-owners need jobs:retry:any. */
+export function requireJobRetry(
+  event: Parameters<ReturnType<typeof requireCapability>>[0],
+  ownerId: string
+): Session {
+  const session = resolveSession(event);
+  if (!session) throw error(401, 'Authentication required');
+  if (session.userId === ownerId) return session;
+  if (hasCapability(session.role, 'jobs:retry:any')) return session;
+  throw error(403, 'Missing capability: jobs:retry:any');
+}

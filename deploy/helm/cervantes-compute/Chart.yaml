@@ -1,0 +1,10 @@
+# File: deploy/helm/cervantes-compute/Chart.yaml
+# Purpose: Helm chart metadata for cervantes-compute (Ventero admin dashboard).
+# Backlinks: values.yaml, templates/*
+# Last: 2025-12-30
+apiVersion: v2
+name: cervantes-compute
+description: Ventero — private ML experiment manager on member-contributed GPUs
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

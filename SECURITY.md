@@ -7,8 +7,8 @@ No abras issues públicos para vulnerabilidades.
 
 ## Alcance del MVP
 
-- Todo el circuito P0 corre en **modo simulación** (`SIMULATION_MODE=true`):
-  sin GPUs reales, sin ClearML real, sin Discord real, sin GitHub real.
+- El MVP incluye adaptadores REST de ClearML, OAuth2 de Discord y scheduler
+  determinista; no ejecuta entrenamientos reales sin autorización.
 - Las credenciales ClearML/Discord/GitHub se referencian como secretos
   externos (Helm/entorno); nunca se commitean valores.
 

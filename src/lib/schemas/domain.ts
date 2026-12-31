@@ -1,0 +1,132 @@
+/**
+ * File: src/lib/schemas/domain.ts
+ * Purpose: Shared domain enums and Zod schemas — the single source of truth for
+ *          job states, worker states, trust profiles, and capability names.
+ * Backlinks: consumed by src/lib/server/**, src/routes/**, tests/**
+ * Last: 2025-12-30
+ */
+
+import { z } from 'zod';
+
+export const JOB_STATES = [
+  'SUBMITTED',
+  'VALIDATING',
+  'PENDING_REVIEW',
+  'APPROVED',
+  'WAITING_FOR_RESOURCES',
+  'QUEUED',
+  'STARTING',
+  'RUNNING',
+  'CANCELLING',
+  'CANCELLED',
+  'COMPLETED',
+  'FAILED',
+  'TIMED_OUT',
+  'INTERRUPTED',
+  'REJECTED',
+  'BLOCKED',
+] as const;
+export const jobStateSchema = z.enum(JOB_STATES);
+export type JobState = z.infer<typeof jobStateSchema>;
+
+export const JOB_TRANSITIONS: Record<JobState, JobState[]> = {
+  SUBMITTED: ['VALIDATING', 'REJECTED', 'CANCELLED'],
+  VALIDATING: ['PENDING_REVIEW', 'REJECTED', 'BLOCKED', 'CANCELLED'],
+  PENDING_REVIEW: ['APPROVED', 'REJECTED', 'CANCELLED'],
+  APPROVED: ['WAITING_FOR_RESOURCES', 'CANCELLED'],
+  WAITING_FOR_RESOURCES: ['QUEUED', 'BLOCKED', 'CANCELLED'],
+  QUEUED: ['STARTING', 'WAITING_FOR_RESOURCES', 'CANCELLED', 'TIMED_OUT', 'INTERRUPTED'],
+  STARTING: ['RUNNING', 'FAILED', 'CANCELLED', 'TIMED_OUT', 'INTERRUPTED'],
+  RUNNING: ['COMPLETED', 'FAILED', 'CANCELLING', 'TIMED_OUT', 'INTERRUPTED'],
+  CANCELLING: ['CANCELLED', 'FAILED'],
+  CANCELLED: [],
+  COMPLETED: [],
+  FAILED: ['QUEUED', 'REJECTED', 'WAITING_FOR_RESOURCES'],
+  TIMED_OUT: ['QUEUED', 'WAITING_FOR_RESOURCES'],
+  INTERRUPTED: ['QUEUED', 'WAITING_FOR_RESOURCES'],
+  REJECTED: [],
+  BLOCKED: ['WAITING_FOR_RESOURCES', 'REJECTED'],
+};
+
+export function canTransition(from: JobState, to: JobState): boolean {
+  return JOB_TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+export const WORKER_STATES = [
+  'PENDING_APPROVAL',
+  'AVAILABLE',
+  'BUSY',
+  'PAUSED',
+  'DRAINING',
+  'OFFLINE',
+  'QUARANTINED',
+  'UNKNOWN',
+] as const;
+export const workerStateSchema = z.enum(WORKER_STATES);
+export type WorkerState = z.infer<typeof workerStateSchema>;
+
+export const TRUST_PROFILES = [
+  'TRUSTED_SMOKE',
+  'REVIEWED_RESEARCH',
+  'DEDICATED_SECURE',
+  'QUARANTINED',
+] as const;
+export const trustProfileSchema = z.enum(TRUST_PROFILES);
+export type TrustProfile = z.infer<typeof trustProfileSchema>;
+
+/** Placement matrix: job trust -> allowed worker trust profiles. */
+export const TRUST_PLACEMENT: Record<TrustProfile, TrustProfile[]> = {
+  TRUSTED_SMOKE: ['TRUSTED_SMOKE'],
+  REVIEWED_RESEARCH: ['DEDICATED_SECURE'],
+  DEDICATED_SECURE: ['DEDICATED_SECURE'],
+  QUARANTINED: [],
+};
+
+export function canPlace(profile: TrustProfile, workerTrust: TrustProfile): boolean {
+  return TRUST_PLACEMENT[profile]?.includes(workerTrust) ?? false;
+}
+
+export const CAPABILITIES = [
+  'jobs:create',
+  'jobs:read:own',
+  'jobs:read:any',
+  'jobs:cancel:own',
+  'jobs:cancel:any',
+  'jobs:retry:any',
+  'jobs:approve',
+  'workers:read',
+  'workers:manage',
+  'queue:read',
+  'config:read',
+  'config:write',
+  'users:read',
+  'users:manage',
+  'audit:read',
+  'playground:execute',
+] as const;
+export const capabilitySchema = z.enum(CAPABILITIES);
+export type Capability = z.infer<typeof capabilitySchema>;
+
+export const ROLES = ['admin', 'reviewer', 'researcher', 'outsider'] as const;
+export const roleSchema = z.enum(ROLES);
+export type Role = z.infer<typeof roleSchema>;
+
+export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
+  admin: [...CAPABILITIES],
+  reviewer: [
+    'jobs:read:any',
+    'jobs:approve',
+    'workers:read',
+    'queue:read',
+    'audit:read',
+    'jobs:cancel:any',
+  ],
+  researcher: [
+    'jobs:create',
+    'jobs:read:own',
+    'jobs:cancel:own',
+    'workers:read',
+    'queue:read',
+  ],
+  outsider: [],
+};

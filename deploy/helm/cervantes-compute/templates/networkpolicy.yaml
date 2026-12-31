@@ -1,0 +1,23 @@
+# File: deploy/helm/cervantes-compute/templates/networkpolicy.yaml
+# Purpose: Restrict ingress to ingress-nginx and egress to DNS, PostgreSQL, ClearML.
+# Backlinks: values.yaml (networkPolicy), templates/deployment.yaml
+# Last: 2025-12-30
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cervantes-compute.fullname" . }}
+  labels:
+    {{- include "cervantes-compute.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cervantes-compute.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    {{- toYaml .Values.networkPolicy.ingress | nindent 4 }}
+  egress:
+    {{- toYaml .Values.networkPolicy.egress | nindent 4 }}
+{{- end }}

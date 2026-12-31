@@ -1,0 +1,261 @@
+/**
+ * File: src/lib/server/clearml/tasks.ts
+ * Purpose: ClearML task lifecycle — create, clone from controlled template, enqueue,
+ *          stop, status, and read logs (all calls correlate via the shared client).
+ * Backlinks: consumed by src/lib/server/jobs/**, src/routes/api/v1/jobs/**
+ * Last: 2025-12-30
+ */
+
+import { z } from 'zod';
+import { ClearMLClient, getClearMLClient, unwrap } from './client';
+
+export const CLEARML_TASK_STATUSES = [
+  'created',
+  'queued',
+  'in_progress',
+  'stopped',
+  'published',
+  'failed',
+  'completed',
+  'unknown',
+] as const;
+
+export const clearmlTaskSchema = z.object({
+  id: z.string(),
+  name: z.string().default(''),
+  project: z.string().nullable().optional(),
+  status: z.string().default('unknown'),
+  tags: z.array(z.string()).optional(),
+  user: z.string().nullable().optional(),
+  created: z.string().nullable().optional(),
+  started: z.string().nullable().optional(),
+  completed: z.string().nullable().optional(),
+  last_update: z.string().nullable().optional(),
+  status_reason: z.string().nullable().optional(),
+  status_message: z.string().nullable().optional(),
+  worker: z.string().nullable().optional(),
+  queue: z.string().nullable().optional(),
+}).loose();
+export type ClearMLTask = z.infer<typeof clearmlTaskSchema>;
+
+const taskResponseSchema = unwrap(z.object({ task: clearmlTaskSchema }).loose());
+const taskListResponseSchema = unwrap(z.object({ tasks: z.array(clearmlTaskSchema) }).loose());
+const idResponseSchema = unwrap(z.object({ id: z.string() }).loose());
+const looseTaskMutationSchema = unwrap(
+  z.union([z.object({ task: clearmlTaskSchema }).loose(), clearmlTaskSchema, z.record(z.string(), z.unknown())])
+);
+
+export interface CreateTaskParams {
+  name: string;
+  project?: string;
+  task_type?: string;
+  comment?: string;
+  tags?: string[];
+  container?: Record<string, unknown>;
+  script?: Record<string, unknown>;
+}
+
+export async function createTask(
+  params: CreateTaskParams,
+  client: ClearMLClient = getClearMLClient()
+): Promise<ClearMLTask> {
+  // `tasks.create` returns { id } (not the full object); fetch the record after.
+  const created = await client.request(
+    'tasks.create',
+    {
+      name: params.name,
+      project_name: params.project,
+      type: params.task_type ?? 'training',
+      comment: params.comment,
+      tags: params.tags,
+      container: params.container,
+      script: params.script,
+    },
+    idResponseSchema
+  );
+  const task = await getTask(created.id, client);
+  if (!task) throw new Error(`ClearML task ${created.id} disappeared after create`);
+  return task;
+}
+
+export interface CloneTaskParams {
+  /** Source template task id. */
+  task: string;
+  name: string;
+  project?: string;
+  tags?: string[];
+  comment?: string;
+}
+
+export async function cloneTask(
+  params: CloneTaskParams,
+  client: ClearMLClient = getClearMLClient()
+): Promise<ClearMLTask> {
+  const cloned = await client.request(
+    'tasks.clone',
+    {
+      task: params.task,
+      name: params.name,
+      project_name: params.project,
+      tags: params.tags,
+      comment: params.comment,
+      // callers own template sanitization; keep depth explicit for recipe cloning
+      clone_task: true,
+    },
+    idResponseSchema
+  );
+  const task = await getTask(cloned.id, client);
+  if (!task) throw new Error(`ClearML task ${cloned.id} disappeared after clone`);
+  return task;
+}
+
+export async function getTask(
+  taskId: string,
+  client: ClearMLClient = getClearMLClient()
+): Promise<ClearMLTask | null> {
+  try {
+    const result = await client.request('tasks.get_by_id', { task: taskId }, taskResponseSchema);
+    return result.task;
+  } catch (err) {
+    if (err && typeof err === 'object' && 'status' in err && err.status === 404) return null;
+    throw err;
+  }
+}
+
+export interface ListTasksParams {
+  project?: string;
+  name?: string;
+  tags?: string[];
+  status?: string;
+  limit?: number;
+  page?: number;
+}
+
+export async function listTasks(
+  params: ListTasksParams = {},
+  client: ClearMLClient = getClearMLClient()
+): Promise<ClearMLTask[]> {
+  const result = await client.request(
+    'tasks.get_all',
+    {
+      project_name: params.project,
+      name: params.name,
+      tags: params.tags,
+      status: params.status,
+      page: params.page ?? 0,
+      page_size: params.limit ?? 100,
+    },
+    taskListResponseSchema
+  );
+  return result.tasks;
+}
+
+export async function enqueueTask(
+  taskId: string,
+  queueId: string,
+  client: ClearMLClient = getClearMLClient()
+): Promise<void> {
+  await client.request('tasks.enqueue', { task: taskId, queue: queueId }, looseTaskMutationSchema);
+}
+
+export async function dequeueTask(
+  taskId: string,
+  client: ClearMLClient = getClearMLClient()
+): Promise<void> {
+  await client.request('tasks.dequeue', { task: taskId, queue: null }, looseTaskMutationSchema);
+}
+
+export async function stopTask(
+  taskId: string,
+  client: ClearMLClient = getClearMLClient()
+): Promise<void> {
+  await client.request('tasks.stop', { task: taskId }, looseTaskMutationSchema);
+}
+
+export interface GetLogsOptions {
+  /** Only return lines after this timestamp (ISO string as accepted by ClearML). */
+  from?: string;
+  /** Maximum log lines; ClearML may return fewer. */
+  lines?: number;
+}
+
+export async function getTaskLogs(
+  taskId: string,
+  options: GetLogsOptions = {},
+  client: ClearMLClient = getClearMLClient()
+): Promise<string> {
+  // tasks.get_reported_console_output returns a plain-text console blob.
+  const text = await client.requestText('tasks.get_reported_console_output', {
+    task: taskId,
+    ...(options.from ? { from_date: options.from } : {}),
+    ...(options.lines !== undefined ? { lines: options.lines } : {}),
+  });
+  // Tolerate deployments that wrap the blob in JSON.
+  if (text.trimStart().startsWith('{')) {
+    try {
+      const parsed = z
+        .union([
+          z.string(),
+          z.object({ console: z.string() }).loose(),
+          z.object({ data: z.string() }).loose(),
+        ])
+        .safeParse(JSON.parse(text));
+      if (parsed.success) {
+        const value: unknown = parsed.data;
+        if (typeof value === 'string') return value;
+        if (value && typeof value === 'object') {
+          const obj = value as Record<string, unknown>;
+          if (typeof obj.console === 'string') return obj.console;
+          if (typeof obj.data === 'string') return obj.data;
+        }
+      }
+    } catch {
+      // not JSON — return raw text
+    }
+  }
+  return text;
+}
+
+export const taskSummarySchema = z.object({
+  id: z.string(),
+  name: z.string().default(''),
+  status: z.string().default('unknown'),
+  project: z.string().nullable().optional(),
+  worker: z.string().nullable().optional(),
+  queue: z.string().nullable().optional(),
+  status_reason: z.string().nullable().optional(),
+  status_message: z.string().nullable().optional(),
+  started: z.string().nullable().optional(),
+  completed: z.string().nullable().optional(),
+}).loose();
+export type TaskSummary = z.infer<typeof taskSummarySchema>;
+
+export function summarizeTask(task: ClearMLTask): TaskSummary {
+  return taskSummarySchema.parse({
+    id: task.id,
+    name: task.name,
+    status: task.status,
+    project: task.project,
+    worker: task.worker,
+    queue: task.queue,
+    status_reason: task.status_reason,
+    status_message: task.status_message,
+    started: task.started,
+    completed: task.completed,
+  });
+}
+
+const queueTaskListSchema = unwrap(z.object({ tasks: z.array(clearmlTaskSchema) }).loose());
+
+export async function listQueueTasks(
+  queueId: string,
+  limit = 100,
+  client: ClearMLClient = getClearMLClient()
+): Promise<ClearMLTask[]> {
+  const result = await client.request(
+    'queues.get_queue_tasks',
+    { queue: queueId, page: 0, page_size: limit },
+    queueTaskListSchema
+  );
+  return result.tasks;
+}

@@ -1,0 +1,199 @@
+/**
+ * File: src/lib/db/schema.ts
+ * Purpose: Drizzle ORM schema definitions for PostgreSQL.
+ * Backlinks: consumed by src/lib/server/db and tests
+ * Last: 2025-12-30
+ */
+
+import { sql } from 'drizzle-orm';
+import {
+  pgTable,
+  text,
+  integer,
+  timestamp,
+  uuid,
+  jsonb,
+  boolean,
+  numeric,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+
+// Principals (users) — stored as Discord IDs for now, with role snapshots
+export const principals = pgTable('principals', {
+  discord_user_id: text('discord_user_id').primaryKey(),
+  role: text('role').notNull(),
+  role_snapshot: jsonb('role_snapshot').notNull().default({}),
+  suspended_at: timestamp('suspended_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Workers — physical hardware nodes
+export const workers = pgTable('workers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().unique(),
+  discord_role_id: text('discord_role_id').notNull(),
+  capability: text('capability').array().notNull().default([]),
+  trust_profile: text('trust_profile').notNull(),
+  queue: text('queue').notNull(),
+  israfel: boolean('israfel').notNull().default(false),
+  gpu_type: text('gpu_type').notNull(),
+  gpu_memory_gb: integer('gpu_memory_gb').notNull(),
+  supports_bf16: boolean('supports_bf16').notNull().default(false),
+  clearml_id: text('clearml_id'),
+  is_trusted_smoke: boolean('is_trusted_smoke').notNull().default(false),
+  state: text('state').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Jobs — the core entity with state machine
+export const jobs = pgTable('jobs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  display_id: text('display_id').notNull().unique(),
+  repo: text('repo').notNull(),
+  commit_sha: text('commit_sha').notNull(),
+  manifest_json: text('manifest_json').notNull().default('{}'),
+  manifest_hash: text('manifest_hash').notNull(),
+  kind: text('kind').notNull().default('smoke'),
+  trust_profile: text('trust_profile').notNull().default('TRUSTED_SMOKE'),
+  image: text('image').notNull(),
+  image_digest: text('image_digest').notNull(),
+  owner_discord_user_id: text('owner_discord_user_id').notNull(),
+  guild_id: text('guild_id').notNull(),
+  state: text('state').notNull(),
+  state_machine: text('state_machine').notNull(),
+  priority: integer('priority').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  max_attempts: integer('max_attempts').notNull().default(3),
+  assigned_worker_id: text('assigned_worker_id'),
+  resources: jsonb('resources').notNull().default({}),
+  vram_gb_required: integer('vram_gb_required').notNull().default(0),
+  needs_bf16: boolean('needs_bf16').notNull().default(false),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  expires_at: timestamp('expires_at', { withTimezone: true }).notNull().defaultNow(),
+  expires_at_exceeded: boolean('expires_at_exceeded').notNull().default(false),
+});
+
+// Job attempts — tracking retries and state changes
+export const jobAttempts = pgTable('job_attempts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  job_id: text('job_id').notNull(),
+  attempt_id: text('attempt_id').notNull(),
+  attempt_number: integer('attempt_number').notNull().default(1),
+  state: text('state').notNull(),
+  backend: text('backend'),
+  external_id: text('external_id'),
+  outcome: text('outcome'),
+  started_at: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  ended_at: timestamp('ended_at', { withTimezone: true }),
+  error: text('error'),
+  worker_id: text('worker_id'),
+  resource_reservation_id: text('resource_reservation_id'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Job events — audit trail of state changes
+export const jobEvents = pgTable('job_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  job_id: text('job_id').notNull(),
+  event_type: text('event_type').notNull(),
+  detail: jsonb('detail').notNull().default({}),
+  occurred_at: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Reviews — approvals and rejections
+export const reviews = pgTable('reviews', {
+  job_id: text('job_id').notNull(),
+  job_attempt_id: text('job_attempt_id').notNull(),
+  decision: text('decision').notNull(),
+  decision_detail: jsonb('decision_detail').notNull().default({}),
+  decided_by: text('decided_by').notNull(),
+  occurred_at: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  resolved_at: timestamp('resolved_at', { withTimezone: true }),
+  resolved: boolean('resolved').notNull().default(false),
+});
+
+// Config revisions — versioned configuration
+export const configRevisions = pgTable('config_revisions', {
+  config_key: text('config_key').notNull(),
+  value: jsonb('value').notNull().default({}),
+  version: text('version').notNull(),
+  applied_at: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+  applied_by: text('applied_by').notNull(),
+});
+
+// Audit events — system-wide events
+export const auditEvents = pgTable('audit_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  job_id: text('job_id'),
+  job_attempt_id: text('job_attempt_id'),
+  user_id: text('user_id'),
+  event_type: text('event_type').notNull(),
+  detail: jsonb('detail').notNull().default({}),
+  occurred_at: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Resource reservations — for scheduling and concurrency
+export const resourceReservations = pgTable(
+  'resource_reservations',
+  {
+    job_id: text('job_id').notNull(),
+    worker_id: text('worker_id').notNull(),
+    active: boolean('active').notNull().default(true),
+    expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('resource_reservations_active_worker_unique')
+      .on(table.worker_id)
+      .where(sql`${table.active} = true`),
+  ],
+);
+
+// Usage accounting — for billing and quotas
+export const usageAccounting = pgTable('usage_accounting', {
+  job_id: text('job_id'),
+  job_attempt_id: text('job_attempt_id'),
+  user_id: text('user_id'),
+  metric_type: text('metric_type').notNull(),
+  value: numeric('value', { precision: 10, scale: 2 }).default('0'),
+  unit: text('unit').notNull().default('hours'),
+  occurred_at: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Quota policies — for rate limiting and limits
+export const quotaPolicies = pgTable('quota_policies', {
+  policy_type: text('policy_type').notNull(),
+  limit: integer('limit').notNull(),
+  used: integer('used').notNull().default(0),
+  period_start: timestamp('period_start', { withTimezone: true }).notNull(),
+  period_end: timestamp('period_end', { withTimezone: true }).notNull(),
+  reset_at: timestamp('reset_at', { withTimezone: true }).notNull(),
+});
+
+
+// Artifact references — metadata (and optional data/local URIs) for job outputs
+export const artifactReferences = pgTable('artifact_references', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  job_id: text('job_id').notNull(),
+  attempt_id: text('attempt_id'),
+  kind: text('kind').notNull(),
+  name: text('name').notNull(),
+  uri: text('uri').notNull(),
+  size_bytes: integer('size_bytes'),
+  sha256: text('sha256'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ClearML sync — for tracking ClearML tasks
+export const clearmlSync = pgTable('clearml_sync', {
+  clearml_task_id: text('clearml_task_id').notNull(),
+  job_id: text('job_id').notNull(),
+  clearml_status: text('clearml_status').notNull(),
+  status_updated_at: timestamp('status_updated_at', { withTimezone: true }).notNull().defaultNow(),
+  job_attempt_id: text('job_attempt_id'),
+  worker_id: text('worker_id'),
+});
