@@ -17,7 +17,6 @@ import {
   discordRegistrationAllowlist,
 } from '../../src/lib/server/discord/config.ts';
 import { executionMode } from '../../src/lib/server/execution/mode.ts';
-import { devAdminEnabled } from '../../src/lib/server/auth/dev-admin.ts';
 import { fetchApplicationIdentity } from '../../src/lib/server/discord/rest.ts';
 
 function check(name: string, fn: () => string): { id: string; ok: boolean; detail: string } {
@@ -43,10 +42,6 @@ const checks = [
     return `app ${a.applicationId.slice(0, 4)}… guild ${a.guildId.slice(0, 4)}…`;
   }),
   check('execution_mode', () => `mode=${executionMode()}`),
-  check('dev_auto_admin', () => {
-    if (devAdminEnabled()) throw new Error('dev auto-admin active: OAuth env incomplete');
-    return 'OAuth configured; dev auto-admin off';
-  }),
 ];
 
 const live = process.argv.includes('--live');

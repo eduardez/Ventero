@@ -4,7 +4,7 @@
  *          presence, interaction flags, DEV registration allowlist, submission
  *          switch and execution mode. Never echoes secrets.
  * Backlinks: src/lib/server/discord/config.ts, src/lib/server/discord/projects.ts,
- *            src/lib/server/auth/discord.ts, src/lib/server/auth/dev-admin.ts
+ *            src/lib/server/auth/discord.ts
  * Last: 2027-01-01
  */
 
@@ -12,7 +12,6 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireCap } from '$lib/server/jobs/service';
 import { assertAppEnv, isDecimalId } from '$lib/server/discord/config';
-import { devAdminEnabled } from '$lib/server/auth/dev-admin';
 import { executionMode } from '$lib/server/execution/mode';
 import { submissionsEnabled } from '$lib/server/discord/projects';
 
@@ -46,7 +45,6 @@ export const GET: RequestHandler = async (event) => {
   const checks = [
     { id: 'app_env', ok: appEnv === 'development' || appEnv === 'production', detail: appEnv },
     { id: 'oauth_config', ok: oauthConfigured && oauthValidIds && roleMapConfigured, detail: oauthConfigured ? (oauthValidIds ? (roleMapConfigured ? 'valid' : 'missing role map') : 'invalid decimal IDs') : 'incomplete' },
-    { id: 'dev_auto_admin_off', ok: !devAdminEnabled(), detail: devAdminEnabled() ? 'dev auto-admin active (no OAuth config)' : 'OAuth configured' },
     { id: 'execution_mode', ok: mode !== 'unknown' && mode !== 'invalid', detail: mode },
     { id: 'interactions_config', ok: !interactionsEnabled || (publicKeyValid && present('DISCORD_BOT_TOKEN') && present('DISCORD_ALLOWED_CHANNEL_IDS')), detail: interactionsEnabled ? (publicKeyValid ? 'public key valid' : 'public key invalid') : 'disabled' },
     { id: 'registration_allowlist', ok: appEnv !== 'development' || registrationAllowlist, detail: registrationAllowlist ? 'DEV allowlist configured' : 'not configured' },

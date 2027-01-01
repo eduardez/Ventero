@@ -51,14 +51,10 @@ describe('PR05 admin launch guards', () => {
     ).not.toThrow();
   });
 
-  it('MFA gate fails closed outside dev when secret is missing', async () => {
+  it('MFA gate fails closed when secret is missing', async () => {
     const { requireAdminMfa } = await import('$lib/server/auth/mfa');
     const prevSecret = process.env.VENTERO_MFA_SECRET;
-    const prev = ['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_GUILD_ID'].map((k) => process.env[k]);
     process.env.VENTERO_MFA_SECRET = '';
-    process.env.DISCORD_CLIENT_ID = 'configured';
-    process.env.DISCORD_CLIENT_SECRET = 'configured';
-    process.env.DISCORD_GUILD_ID = 'configured';
     try {
       expect(() =>
         requireAdminMfa({ request: new Request('https://ventero.test/api/v1/jobs', { method: 'POST' }) })
@@ -66,10 +62,6 @@ describe('PR05 admin launch guards', () => {
     } finally {
       if (prevSecret === undefined) delete process.env.VENTERO_MFA_SECRET;
       else process.env.VENTERO_MFA_SECRET = prevSecret;
-      ['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_GUILD_ID'].forEach((k, i) => {
-        if (prev[i] === undefined) delete process.env[k];
-        else process.env[k] = prev[i];
-      });
     }
   });
 

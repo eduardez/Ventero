@@ -1,27 +1,25 @@
-# ADR-0003 — RBAC fail-closed, MFA y auto-admin de desarrollo
+# ADR-0003 — RBAC fail-closed y MFA
 
 Estado: aceptado.
 
 ## Contexto
 
 Las operaciones privilegiadas (lanzar, aprobar, cancelar, gestionar nodos o
-configuración) exigen capacidades explícitas. En desarrollo local sin Discord
-configurado se necesita acceso fluido.
+configuración) exigen capacidades explícitas. No existe autenticación implícita
+en desarrollo.
 
 ## Decisión
 
 - `ROLE_CAPABILITIES` en `src/lib/schemas/domain.ts` es la matriz única de
   capabilities.
-- Lanzamiento admin exige `jobs:launch:admin`, header `Origin` correcto e
-  `Idempotency-Key`; si `VENTERO_MFA_SECRET` está configurado, exige TOTP
-  (`X-MFA-Code`).
-- Sin las tres variables `DISCORD_*`, `devAdminEnabled()` permite auto-login
-  admin local en desarrollo y omite MFA en ese modo. Con `APP_ENV=production`
-  (o `NODE_ENV=production` si `APP_ENV` no está definido) el fallback está
-  deshabilitado. Con Discord configurado, MFA sin secreto falla cerrado (503).
+- Lanzamiento admin exige `jobs:launch:admin`, header `Origin` correcto,
+  `Idempotency-Key` y `VENTERO_MFA_SECRET` configurado con TOTP válido
+  (`X-MFA-Code`). Sin secreto, falla cerrado con 503.
+- No hay auto-login admin ni fallback de desarrollo. Sin sesión OAuth2 válida,
+  las rutas protegidas fallan cerrado.
 
 ## Consecuencias
 
-- Producción sin credenciales Discord no tiene auto-admin: el login falla
-  cerrado. El fallback local sigue siendo solo para desarrollo.
-- Las pruebas pueden cubrir gates sin contactar Discord.
+- Cualquier entorno sin credenciales Discord falla cerrado en login y
+  operaciones privilegiadas.
+- Las pruebas cubren gates sin contactar Discord.

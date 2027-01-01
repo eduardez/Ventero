@@ -3,11 +3,9 @@
 - **Sesiones en memoria**: `src/lib/server/auth/session.ts` usa un `Map` en
   `globalThis`; válido para un solo proceso. Reinicio o múltiples réplicas
   invalidan sesiones.
-- **Auto-admin sin Discord**: solo en desarrollo (`APP_ENV` distinto de
-  `production`; `NODE_ENV=production` sin `APP_ENV` también queda cerrado), si
-  faltan `DISCORD_CLIENT_ID/SECRET/GUILD_ID`, la app autentica como admin local.
-  En producción ese fallback está deshabilitado y la falta de OAuth falla
-  cerrado.
+- **Sin fallback de autenticación**: si falta la configuración OAuth2 de
+  Discord o no hay sesión válida, login y operaciones protegidas fallan cerrado
+  en cualquier entorno.
 - **OAuth2 Discord, interacciones DEV y GitHub App**: el flujo OAuth2 y la
   frontera firmada `/ventero` están implementados y cubiertos por pruebas
   offline; no se ha contactado ningún servicio real. Interacciones y registro

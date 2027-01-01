@@ -1,15 +1,14 @@
 /**
  * File: src/lib/server/auth/mfa.ts
  * Purpose: Admin launch hardening (PR05) — RFC 6238 TOTP check for admin
- *          actions and same-origin CSRF enforcement. Fail-closed outside the
- *          local auto-admin dev mode.
- * Backlinks: src/routes/api/v1/jobs/+server.ts, src/lib/server/auth/dev-admin.ts
- * Last: 2025-12-31
+ *          actions and same-origin CSRF enforcement. Always fails closed when
+ *          the TOTP secret is absent.
+ * Backlinks: src/routes/api/v1/jobs/+server.ts
+ * Last: 2027-01-01
  */
 
 import { error } from '@sveltejs/kit';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { devAdminEnabled } from './dev-admin';
 
 const TOTP_PERIOD_SEC = 30;
 const TOTP_DIGITS = 6;
@@ -57,12 +56,11 @@ export function verifyTotp(secretBase32: string, code: string, nowMs = Date.now(
 
 /**
  * Require a valid TOTP code for admin launch. A configured VENTERO_MFA_SECRET
- * is enforced; without it only the dev auto-admin mode is allowed.
+ * is mandatory; missing configuration fails closed.
  */
 export function requireAdminMfa(event: { request: Request }): void {
   const secret = process.env.VENTERO_MFA_SECRET?.trim() ?? '';
   if (!secret) {
-    if (devAdminEnabled()) return;
     throw error(503, 'admin MFA is not configured (VENTERO_MFA_SECRET)');
   }
   const code = event.request.headers.get('x-mfa-code')?.trim() ?? '';

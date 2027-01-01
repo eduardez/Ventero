@@ -36,8 +36,8 @@ Fecha: 2026-12-31.
 
 ## Limitaciones aceptadas
 
-Ver `docs/limitations.md`. Riesgos principales: sesiones en memoria, auto-admin
-solo-dev (falla cerrado en producción), OAuth/GitHub/ClearML reales no
+Ver `docs/limitations.md`. Riesgos principales: sesiones en memoria, sin fallback
+OAuth2 (falla cerrado), OAuth/GitHub/ClearML reales no
 contactados, Discord DEV sin piloto ni configuración de producción, simulación
 solo-dev y ausencia de suite E2E Playwright versionada. El chart Helm no
 inyecta variables de interacciones, no tiene egress HTTPS a Discord y
