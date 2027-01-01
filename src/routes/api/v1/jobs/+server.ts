@@ -35,6 +35,7 @@ import { requireAdminMfa, requireSameOrigin } from '$lib/server/auth/mfa';
 
 const createSchema = z.object({
   repo: z.string().min(3).max(200),
+  project: z.string().trim().min(1).max(64),
   ref: z.string().min(1).max(200).default('main'),
   commit_sha: z
     .string()
@@ -215,6 +216,7 @@ export const POST: RequestHandler = async (event) => {
   const admitted = await admitJob(
     {
       repo: input.repo,
+      project: input.project,
       ref: input.ref,
       commit_sha: input.commit_sha,
       template: input.template,

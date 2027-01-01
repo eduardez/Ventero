@@ -15,7 +15,8 @@
 
   const steps = ['Source', 'Environment', 'Resources', 'Parameters', 'Scheduling Preview', 'Review & Submit'];
   let step = $state(0);
-  let repo = $state('cervanteslabs/gpu-smoke');
+  let repo = $state('');
+  let project = $state('');
   let commit_sha = $state('');
   let manifest_path = $state('cervantes.yaml');
   let image = $state('pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime');
@@ -40,6 +41,7 @@
 
   const reviewSummary = $derived([
     { label: 'Repository', value: repo, mono: true },
+    { label: 'Project', value: project || '—', mono: true },
     { label: 'Commit SHA', value: commit_sha || '—', mono: true },
     { label: 'Manifest path', value: manifest_path, mono: true },
     { label: 'Runtime image', value: image, mono: true },
@@ -77,7 +79,7 @@
         method: 'POST',
         headers,
         body: JSON.stringify({
-          repo, ...(commit_sha.trim() ? { commit_sha: commit_sha.trim() } : {}), image, image_digest,
+          repo, project, ...(commit_sha.trim() ? { commit_sha: commit_sha.trim() } : {}), image, image_digest,
           resources, vram_gb_required: Number(vram_gb_required), needs_bf16: needs_bf16 === 'true',
           priority: Number(priority), trust_profile, params: parsedParams,
           max_runtime_minutes: Number(max_runtime_minutes), dataset_key: dataset_key.trim() || undefined,
@@ -136,6 +138,7 @@
   <Card class="max-w-3xl p-6">
     {#if step === 0}
       <div class="space-y-4">
+        <Input label="Project" placeholder="project id" bind:value={project} />
         <Input label="Repository" placeholder="owner/repo" bind:value={repo} />
         <Input label="Commit SHA (immutable)" placeholder="40-char SHA" class="font-mono" bind:value={commit_sha} />
         <Input label="Manifest path" class="font-mono" bind:value={manifest_path} />

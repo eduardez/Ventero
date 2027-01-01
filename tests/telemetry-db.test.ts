@@ -54,10 +54,10 @@ describe('PR07 telemetry against test DB', () => {
     );
     const workerId = worker.rows[0].id as string;
     const job = await client.query(
-      `insert into jobs (display_id, repo, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
+      `insert into jobs (display_id, repo, project, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
          image, image_digest, owner_discord_user_id, guild_id, state, state_machine, priority,
          resources, vram_gb_required, needs_bf16, origin, expires_at)
-       values ($1,'cervanteslabs/gpu-smoke','main','{}','h','smoke','TRUSTED_SMOKE',
+       values ($1,'cervanteslabs/gpu-smoke','vitest-project','main','{}','h','smoke','TRUSTED_SMOKE',
          'pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime','sha256:2b59b1b91885677814f78be1f8df48a25d5dc952eb6580eaecfefca510f9afd3',
          'dev-admin','dev','RUNNING','v1',1,'{"cpu":1}'::jsonb,8,false,'API',$2)
        returning id`,

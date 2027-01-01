@@ -58,7 +58,7 @@ export const jobs = pgTable('jobs', {
   id: uuid('id').primaryKey().defaultRandom(),
   display_id: text('display_id').notNull().unique(),
   repo: text('repo').notNull(),
-  project: text('project').notNull().default('demo'),
+  project: text('project').notNull(),
   commit_sha: text('commit_sha').notNull(),
   manifest_json: text('manifest_json').notNull().default('{}'),
   manifest_hash: text('manifest_hash').notNull(),

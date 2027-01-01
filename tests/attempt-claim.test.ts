@@ -49,7 +49,7 @@ describe('PR06 claim/start/lease against test DB', () => {
     const worker = await client.query(
       `insert into workers (name, discord_role_id, capability, trust_profile, queue, israfel,
          gpu_type, gpu_memory_gb, supports_bf16, state)
-       values ($1,'sim','{}','TRUSTED_SMOKE','vitest-queue',true,'NVIDIA GeForce GTX 1050',8,false,'AVAILABLE')
+       values ($1,'sim','{}','TRUSTED_SMOKE','vitest-queue',true,'NVIDIA GeForce GTX 1050',5,false,'AVAILABLE')
        returning id`,
       [tag]
     );
@@ -59,17 +59,17 @@ describe('PR06 claim/start/lease against test DB', () => {
     const other = await client.query(
       `insert into workers (name, discord_role_id, capability, trust_profile, queue, israfel,
          gpu_type, gpu_memory_gb, supports_bf16, state)
-       values ($1,'sim','{}','TRUSTED_SMOKE','vitest-queue',true,'NVIDIA GeForce GTX 1050',8,false,'AVAILABLE')
+       values ($1,'sim','{}','TRUSTED_SMOKE','vitest-queue',true,'NVIDIA GeForce GTX 1050',5,false,'AVAILABLE')
        returning id`,
       [`${tag}-other`]
     );
     const otherId = other.rows[0].id as string;
 
     const job = await client.query(
-      `insert into jobs (display_id, repo, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
+      `insert into jobs (display_id, repo, project, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
          image, image_digest, owner_discord_user_id, guild_id, state, state_machine, priority,
          resources, vram_gb_required, needs_bf16, origin, expires_at)
-       values ($1,'cervanteslabs/gpu-smoke','main',$2,'h','smoke','TRUSTED_SMOKE',
+       values ($1,'cervanteslabs/gpu-smoke','vitest-project','main',$2,'h','smoke','TRUSTED_SMOKE',
          'pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime','sha256:2b59b1b91885677814f78be1f8df48a25d5dc952eb6580eaecfefca510f9afd3',
          'dev-admin','dev','QUEUED','v1',1,$3::jsonb,5,false,'API',$4)
        returning id`,

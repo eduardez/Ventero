@@ -45,7 +45,7 @@ const manifest = {
 describe('admin admission against test DB', () => {
   it('validates via template and labels smoke runs', async () => {
     if (!ready) return;
-    const resolved = await resolveAdmission({ repo: 'cervanteslabs/gpu-smoke', manifest });
+    const resolved = await resolveAdmission({ repo: 'cervanteslabs/gpu-smoke', project: 'vitest-project', manifest });
     expect(resolved.m.kind).toBe('smoke');
     expect(resolved.trustProfile).toBe('TRUSTED_SMOKE');
   });
@@ -55,6 +55,7 @@ describe('admin admission against test DB', () => {
     await expect(
       resolveAdmission({
         repo: 'cervanteslabs/gpu-smoke',
+        project: 'vitest-project',
         manifest,
         template: { name: 'golfo-v1', version: '9.9.9' },
       })
@@ -69,7 +70,7 @@ describe('admin admission against test DB', () => {
       [actor]
     );
     const key = `vitest-idem-${Date.now()}`;
-    const input = { repo: 'cervanteslabs/gpu-smoke', manifest };
+    const input = { repo: 'cervanteslabs/gpu-smoke', project: 'vitest-project', manifest };
     const first = await admitJob(input, {
       actor,
       role: 'admin',
@@ -93,7 +94,7 @@ describe('admin admission against test DB', () => {
 
     await expect(
       admitJob(
-        { repo: 'cervanteslabs/other', manifest },
+        { repo: 'cervanteslabs/other', project: 'vitest-project', manifest },
         { actor, role: 'admin', guildId: 'dev', idempotencyKey: key, origin: 'ADMIN_WEB' }
       )
     ).rejects.toMatchObject({ status: 409 });
@@ -127,10 +128,10 @@ describe('admin admission against test DB', () => {
     );
     const workerId = worker.rows[0].id as string;
     const job = await client.query(
-      `insert into jobs (display_id, repo, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
+      `insert into jobs (display_id, repo, project, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
          image, image_digest, owner_discord_user_id, guild_id, state, state_machine, priority,
          resources, vram_gb_required, needs_bf16, origin, expires_at)
-       values ($1,'repo','main','{}','h','smoke','TRUSTED_SMOKE','img','sha256:x','dev-admin','dev',
+       values ($1,'repo','vitest-project','main','{}','h','smoke','TRUSTED_SMOKE','img','sha256:x','dev-admin','dev',
          'QUEUED','v1',1,'{}'::jsonb,4,false,'API',now()+interval '5 minutes')
        returning id`,
       [tag]
@@ -161,7 +162,7 @@ describe('admin admission against test DB', () => {
     if (!ready) return;
     await expect(
       admitJob(
-        { repo: 'cervanteslabs/gpu-smoke', manifest },
+        { repo: 'cervanteslabs/gpu-smoke', project: 'vitest-project', manifest },
         { actor: 'x', role: 'admin', guildId: 'dev', idempotencyKey: 'short', origin: 'ADMIN_WEB' }
       )
     ).rejects.toMatchObject({ status: 422 });

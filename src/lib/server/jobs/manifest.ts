@@ -23,7 +23,7 @@ export const RUNTIME_CATALOG: Record<string, { image: string; digest: string }> 
   },
 };
 
-export const ALLOWED_DATASETS = ['minigolfo-es-v1', 'minigolfo-ca-v1', 'synthetic-grid', 'synthetic-v1'] as const;
+export const ALLOWED_DATASETS = ['minigolfo-es-v1', 'minigolfo-ca-v1', 'synthetic-grid'] as const;
 
 export interface RuntimeResolution {
   alias: string;

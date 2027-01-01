@@ -32,7 +32,7 @@ export const ADMIN_ORIGIN = 'ADMIN_WEB';
 
 export interface AdmissionInput {
   repo: string;
-  project?: string;
+  project: string;
   ref?: string;
   commit_sha?: string;
   template?: { name: string; version: string };
@@ -141,6 +141,8 @@ export async function resolveAdmission(input: AdmissionInput) {
  * the original job (200), with a different payload returns 409.
  */
 export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Promise<AdmissionResult> {
+  const project = input.project?.trim() || ctx.project?.trim() || '';
+  if (!project) throw error(422, 'project is required');
   const bodyHash = admissionPayloadHash(input);
   if (ctx.idempotencyKey) {
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(ctx.idempotencyKey)) {
@@ -174,7 +176,7 @@ export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Pr
       .values({
         display_id: displayId,
         repo: input.repo,
-        project: input.project ?? ctx.project ?? 'demo',
+        project,
         commit_sha: input.commit_sha?.trim() || input.ref?.trim() || 'main',
         manifest_json: JSON.stringify(manifestWithHash),
         manifest_hash: parsed.hash,
@@ -242,7 +244,7 @@ export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Pr
         origin: ctx.origin ?? ADMIN_ORIGIN,
         environment: ctx.environment ?? 'development',
         official: ctx.official ?? false,
-        project: ctx.project ?? input.project ?? 'demo',
+        project,
         marker,
         idempotency_key: ctx.idempotencyKey,
       },

@@ -29,6 +29,13 @@
       "when": 1798766699895,
       "tag": "0003_demonic_mac_gargan",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798771802177,
+      "tag": "0004_narrow_maginty",
+      "breakpoints": true
     }
   ]
 }
