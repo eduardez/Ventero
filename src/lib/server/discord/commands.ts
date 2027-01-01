@@ -74,9 +74,10 @@ export const MANAGED_COMMANDS: CommandDefinition[] = [
       {
         type: OPTION_TYPE.subcommand,
         name: 'status',
-        description: 'Show one of your jobs by display ID or job ID.',
+        description: 'Show a job by job ID, or a PR run by run ID.',
         options: [
-          { type: OPTION_TYPE.string, name: 'job', description: 'Display ID (e.g. CL-000123) or UUID', required: true },
+          { type: OPTION_TYPE.string, name: 'job', description: 'Display ID (e.g. CL-000123) or UUID', required: false },
+          { type: OPTION_TYPE.string, name: 'run', description: 'Run display ID (e.g. V-1042)', required: false },
         ],
       },
       {

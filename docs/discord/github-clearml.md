@@ -79,6 +79,15 @@ cola. Ni un inventario ni una tarea en cola prueban uso de GPU.
 - `runLoopOnce` reconcilia runs abiertos, envejece intentos sin confirmar y
   drena la outbox de entregas. Se ejecuta desde `ventero.runs` (cron cada
   minuto) y desde la reconciliación.
+- Métricas validadas: la reconciliación usa `readValidatedTaskMetrics`
+  (`src/lib/server/clearml/metrics.ts`). Primero el endpoint de escalares;
+  si no hay (404, común cuando el entrypoint no usa el SDK), fallback estricto
+  al JSON `sandbox-smoke-v1` en `events.get_task_log`. Se validan las
+  etiquetas de la tarea (`ventero_run/sha/repo/profile/marker`), la
+  procedencia (`commit_sha`/`image_digest` concretos deben coincidir con el
+  perfil aprobado; `unknown` se registra como no verificado) y los límites de
+  cada métrica. Un rechazo no bloquea el estado del run; un fallo de transporte
+  se distingue de la ausencia de evidencia.
 - En modo simulación (`development`), cada intento usa el backend simulado y
   nunca contacta ClearML.
 
@@ -86,6 +95,13 @@ cola. Ni un inventario ni una tarea en cola prueban uso de GPU.
 
 - Cada cambio relevante añade un `run_events` y una o varias filas
   `run_deliveries` (padre del hilo, hilo, comentario de PR).
+- Anti-duplicados: `finalizeRun` es idempotente (lock + guardia terminal), así
+  que un run produce exactamente un lote terminal de entregas. El drenaje
+  renderiza cada entrega con el estado de su propio evento (no el estado final
+  del run), suprime terminales repetidos y usa nonces cortos y distintos para
+  que Discord deduplique a nivel de red; `seq >= 100` mantiene nonces <= 25
+  caracteres. `tests/delivery-recovery.test.ts` cubre duplicados, backlog y
+  truncado.
 - Los envíos se serializan por destino y run. Los errores transitorios
   (429/5xx, red) se reintentan con backoff; los permanentes (403/401, falta de
   configuración) quedan `failed` y el run conserva la verdad del fallo.

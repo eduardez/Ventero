@@ -15,7 +15,11 @@ import {
   discordBotConfig,
 } from '$lib/server/discord/config';
 import { verifyDiscordSignature } from '$lib/server/discord/signature';
-import { processInteraction, type DiscordInteraction } from '$lib/server/discord/interactions';
+import {
+  configErrorResponse,
+  processInteraction,
+  type DiscordInteraction,
+} from '$lib/server/discord/interactions';
 
 export const POST: RequestHandler = async ({ request }) => {
   if (request.method !== 'POST') return new Response(null, { status: 405 });
@@ -53,6 +57,11 @@ export const POST: RequestHandler = async ({ request }) => {
     return json({ error: 'invalid interaction payload' }, { status: 400 });
   }
 
-  const result = await processInteraction(rawBody, interaction);
-  return json(result.body, { status: result.status });
+  try {
+    const result = await processInteraction(rawBody, interaction);
+    return json(result.body, { status: result.status });
+  } catch (e) {
+    const failure = configErrorResponse(e);
+    return json(failure.body, { status: failure.status });
+  }
 };

@@ -45,7 +45,7 @@ import { recordAudit } from '$lib/server/audit/record';
 
 import { discordBotConfig, resolveEntitlements } from '$lib/server/discord/config';
 import { fetchGuildMember } from '$lib/server/discord/rest';
-import type { Role } from '$lib/schemas/domain';
+import type { JobState, Role } from '$lib/schemas/domain';
 
 /**
  * Hold a run whose ClearML dispatch outcome is unknown: keep the active_key,
@@ -58,20 +58,32 @@ export async function holdAmbiguousDispatch(params: {
   marker: string;
   reason: string;
 }): Promise<typeof runs.$inferSelect> {
-  const [held] = await db
-    .update(runs)
-    .set({
-      dispatch_state: 'ambiguous',
-      admission_state: 'WAITING_REVIEW',
-      reason: `ClearML dispatch unconfirmed (${params.reason}); held for marker reconciliation. No blind retry.`,
-      attempt_marker: params.marker,
-      updated_at: new Date(),
-    })
-    .where(eq(runs.id, params.runId))
-    .returning();
-  await recordRunEvent(params.runId, 'run.dispatch_ambiguous', {
-    reason: params.reason,
-    marker: params.marker,
+  const { held } = await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(runs).where(eq(runs.id, params.runId)).limit(1).for('update');
+    if (!current) throw new Error(`run ${params.runId} missing`);
+    if (current.terminal_at) return { held: current };
+    const already =
+      current.dispatch_state === 'ambiguous' &&
+      current.admission_state === 'WAITING_REVIEW' &&
+      current.attempt_marker === params.marker;
+    if (already) return { held: current };
+    const [updated] = await tx
+      .update(runs)
+      .set({
+        dispatch_state: 'ambiguous',
+        admission_state: 'WAITING_REVIEW',
+        reason: `ClearML dispatch unconfirmed (${params.reason}); held for marker reconciliation. No blind retry.`,
+        attempt_marker: params.marker,
+        updated_at: new Date(),
+      })
+      .where(eq(runs.id, params.runId))
+      .returning();
+    await appendRunEvent(tx, {
+      run_id: params.runId,
+      kind: 'run.dispatch_ambiguous',
+      detail: { reason: params.reason, marker: params.marker },
+    });
+    return { held: updated };
   });
   if (params.jobId) {
     const [job] = await db.select().from(jobs).where(eq(jobs.id, params.jobId)).limit(1);
@@ -82,13 +94,15 @@ export async function holdAmbiguousDispatch(params: {
           actor: 'scheduler',
           eventType: 'run.dispatch_ambiguous',
           detail: { marker: params.marker },
-        });
+        }).catch(() => row);
       }
-      await transitionJob(row, 'BLOCKED', {
-        actor: 'scheduler',
-        eventType: 'run.dispatch_ambiguous',
-        detail: { marker: params.marker },
-      });
+      if (row.state === 'WAITING_FOR_RESOURCES') {
+        await transitionJob(row, 'BLOCKED', {
+          actor: 'scheduler',
+          eventType: 'run.dispatch_ambiguous',
+          detail: { marker: params.marker },
+        }).catch(() => undefined);
+      }
     }
   }
   return held;
@@ -428,6 +442,13 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
     : null;
   if (req.rerun && !prior && req.priorRunDisplayId) {
     return { kind: 'denied', message: `Run \`${req.priorRunDisplayId}\` is not available in this project.` };
+  }
+  if (req.rerun && prior && !prior.terminal_at) {
+    return {
+      kind: 'blocked',
+      run: prior,
+      message: `Run \`${prior.display_id}\` is not terminal (${prior.execution_state}); ambiguous or active work cannot be rerun.`,
+    };
   }
 
   const outcome = await admitAndMaybeDispatch({
@@ -924,6 +945,61 @@ export async function recordRunMetric(runId: string, metrics: Record<string, num
     .where(eq(runs.id, runId));
 }
 
+type ClearMlTarget = 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+
+/** Walk legal job transitions, including a held APPROVED/BLOCKED/WAITING job. */
+async function transitionJobToward(
+  job: JobRow,
+  target: 'QUEUED' | ClearMlTarget,
+  meta: { eventType: string; detail: Record<string, unknown> },
+): Promise<JobRow | null> {
+  let current = job;
+  const terminal = ['COMPLETED', 'FAILED', 'CANCELLED', 'REJECTED'].includes(current.state);
+  if (target === 'QUEUED') {
+    if (current.state === 'QUEUED') return current;
+    if (terminal) return null;
+    if (current.state === 'APPROVED' || current.state === 'BLOCKED') {
+      current = await transitionJob(current, 'WAITING_FOR_RESOURCES', { actor: 'scheduler', ...meta });
+    }
+    if (current.state === 'WAITING_FOR_RESOURCES') {
+      current = await transitionJob(current, 'QUEUED', { actor: 'scheduler', ...meta });
+    }
+    return current.state === 'QUEUED' ? current : null;
+  }
+  if (target === 'CANCELLED') {
+    if (current.state === 'CANCELLED') return current;
+    if (current.state === 'APPROVED' || current.state === 'BLOCKED') {
+      current = await transitionJob(current, 'WAITING_FOR_RESOURCES', { actor: 'scheduler', ...meta });
+    }
+    if (current.state === 'WAITING_FOR_RESOURCES') {
+      current = await transitionJob(current, 'QUEUED', { actor: 'scheduler', ...meta });
+    }
+    if (current.state === 'QUEUED') {
+      return transitionJob(current, 'CANCELLED', { actor: 'scheduler', ...meta });
+    }
+    if (current.state === 'STARTING' || current.state === 'RUNNING') {
+      current = await transitionJob(current, 'CANCELLING', { actor: 'scheduler', ...meta });
+    }
+    if (current.state === 'CANCELLING') {
+      return transitionJob(current, 'CANCELLED', { actor: 'scheduler', ...meta });
+    }
+    return null;
+  }
+  if (terminal) return current.state === target ? current : null;
+  if (current.state === 'APPROVED' || current.state === 'BLOCKED') {
+    current = await transitionJob(current, 'WAITING_FOR_RESOURCES', { actor: 'scheduler', ...meta });
+  }
+  if (current.state === 'WAITING_FOR_RESOURCES') {
+    current = await transitionJob(current, 'QUEUED', { actor: 'scheduler', ...meta });
+  }
+  const path = clearmlTransitionPath(current.state as JobState, target);
+  if (!path) return current.state === target ? current : null;
+  for (const next of path) {
+    current = await transitionJob(current, next, { actor: 'scheduler', ...meta });
+  }
+  return current;
+}
+
 /** Apply a ClearML task status to the bound run/job, cancellation-aware. */
 export async function applyClearMlRunStatus(run: typeof runs.$inferSelect, taskStatus: string): Promise<void> {
   if (!run.job_id) return;
@@ -932,21 +1008,19 @@ export async function applyClearMlRunStatus(run: typeof runs.$inferSelect, taskS
   const cancelling = Boolean(run.cancel_requested_at) || job.state === 'CANCELLING';
   const mapped = mapClearMlTaskStatus(taskStatus, { cancelling });
   if (!mapped.target) return;
-  const path = clearmlTransitionPath(job.state as import('$lib/schemas/domain').JobState, mapped.target);
-  if (!path) return;
-  let current = job as JobRow;
-  for (const next of path) {
-    current = await transitionJob(current, next, {
-      actor: 'scheduler',
-      eventType: 'job.clearml_sync',
-      detail: { run: run.display_id, task_id: run.task_id, clearml_status: taskStatus },
-    });
-  }
+  const meta = {
+    eventType: 'job.clearml_sync',
+    detail: { run: run.display_id, task_id: run.task_id, clearml_status: taskStatus },
+  };
+  const moved = await transitionJobToward(job as JobRow, mapped.target, meta);
+  if (!moved) return;
   if (mapped.target === 'COMPLETED' || mapped.target === 'FAILED' || mapped.target === 'CANCELLED') {
-    await finalizeRun(run, mapped.target as 'COMPLETED' | 'FAILED' | 'CANCELLED', {
+    await finalizeRun(run, mapped.target, {
       latest_issue: mapped.target === 'COMPLETED' ? null : mapped.target === 'CANCELLED' ? 'Cancelled by request.' : `Execution ${taskStatus}.`,
     });
   } else if (mapped.target === 'RUNNING') {
+    const [fresh] = await db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
+    if (!fresh || fresh.terminal_at || fresh.execution_state === 'RUNNING') return;
     await db.update(runs).set({ execution_state: 'RUNNING', updated_at: new Date() }).where(eq(runs.id, run.id));
     await recordRunEvent(run.id, 'run.running', { task_id: run.task_id });
   }
@@ -954,9 +1028,9 @@ export async function applyClearMlRunStatus(run: typeof runs.$inferSelect, taskS
 
 /**
  * Reconcile unconfirmed dispatch intents against ClearML by their unique attempt
- * marker. A task found remotely is bound to the run (state QUEUED) instead of
- * re-enqueueing; absence of any marker match leaves the intent AMBIGUOUS for
- * an operator, never a blind re-enqueue.
+ * marker. A found task is bound once and its real remote status is applied
+ * (including an already-completed task); absence leaves the intent AMBIGUOUS
+ * for an operator. Never re-enqueues and never converts an outage into success.
  */
 export async function reconcileAmbiguousDispatchIntents(): Promise<{ bound: number; held: number }> {
   const intents = await db
@@ -967,7 +1041,7 @@ export async function reconcileAmbiguousDispatchIntents(): Promise<{ bound: numb
   let bound = 0;
   let held = 0;
   for (const intent of intents) {
-    let task: { id: string; status: string; queue?: string | null } | null = null;
+    let task: { id: string; status: string; queue?: string | null; tags?: string[] } | null = null;
     try {
       getClearMLConfig();
       const client = getClearMLClient();
@@ -980,74 +1054,128 @@ export async function reconcileAmbiguousDispatchIntents(): Promise<{ bound: numb
         client,
       );
       task = found.find((t) => t.tags?.includes(`ventero_marker:${intent.attempt_marker}`)) ?? null;
+      if (!task && intent.clearml_task_id) {
+        task = await getTask(intent.clearml_task_id, getClearMLClient());
+      }
     } catch {
-      // ClearML unreachable: hold without mutating the run.
+      // ClearML unreachable: hold without mutating the run/intent.
       held += 1;
       continue;
-    }
-    if (intent.clearml_task_id) {
-      try {
-        task = task ?? (await getTask(intent.clearml_task_id, getClearMLClient()));
-      } catch {
-        task = null;
-      }
     }
     if (!task) {
-      if (intent.state !== 'AMBIGUOUS') {
-        await db
-          .update(runDispatchIntents)
-          .set({ state: 'AMBIGUOUS', error: 'no ClearML task matched attempt marker; held', updated_at: new Date() })
-          .where(eq(runDispatchIntents.id, intent.id));
+      const [parked] = await db
+        .update(runDispatchIntents)
+        .set({ state: 'AMBIGUOUS', error: 'no ClearML task matched attempt marker; held', updated_at: new Date() })
+        .where(
+          and(
+            eq(runDispatchIntents.id, intent.id),
+            inArray(runDispatchIntents.state, ['CREATED', 'TASK_CREATED']),
+          ),
+        )
+        .returning({ id: runDispatchIntents.id });
+      const [run] = await db.select().from(runs).where(eq(runs.id, intent.run_id)).limit(1);
+      if (run && !run.terminal_at) {
+        await holdAmbiguousDispatch({
+          runId: run.id,
+          jobId: run.job_id,
+          marker: intent.attempt_marker,
+          reason: parked ? 'no ClearML task matched attempt marker' : 'already held; still unconfirmed',
+        });
       }
+      if (parked) held += 1;
+      continue;
+    }
+    let run: typeof runs.$inferSelect | null = null;
+    let newlyBound = false;
+    try {
+      const boundResult = await db.transaction(async (tx): Promise<{ run: typeof runs.$inferSelect | null; newlyBound: boolean }> => {
+        const [locked] = await tx
+          .select()
+          .from(runDispatchIntents)
+          .where(eq(runDispatchIntents.id, intent.id))
+          .limit(1)
+          .for('update');
+        if (!locked || !['CREATED', 'TASK_CREATED', 'AMBIGUOUS'].includes(locked.state)) {
+          return { run: null, newlyBound: false };
+        }
+        const [existing] = await tx.select().from(runs).where(eq(runs.id, locked.run_id)).limit(1).for('update');
+        await tx
+          .update(runDispatchIntents)
+          .set({ state: 'ENQUEUED', clearml_task_id: task!.id, error: null, updated_at: new Date() })
+          .where(eq(runDispatchIntents.id, locked.id));
+        if (!existing || existing.terminal_at) return { run: existing ?? null, newlyBound: false };
+        const mapped = mapClearMlTaskStatus(task!.status, { cancelling: Boolean(existing.cancel_requested_at) });
+        const queued = mapped.target === null || mapped.target === 'RUNNING';
+        const [updated] = await tx
+          .update(runs)
+          .set({
+            dispatch_state: 'enqueued',
+            admission_state: 'ADMITTED',
+            execution_state: queued ? 'QUEUED' : existing.execution_state,
+            task_id: task!.id,
+            reason: queued ? null : existing.reason,
+            updated_at: new Date(),
+          })
+          .where(eq(runs.id, existing.id))
+          .returning();
+        if (queued) {
+          await appendRunEvent(tx, {
+            run_id: existing.id,
+            kind: 'run.queued',
+            detail: { task_id: task!.id, queue: task!.queue ?? null, backend: 'clearml', reconciled: true },
+            destinations: ['discord.thread', 'github.comment'],
+            deliveryKind: 'milestone',
+          });
+        }
+        return { run: updated, newlyBound: true };
+      });
+      run = boundResult.run;
+      newlyBound = boundResult.newlyBound;
+    } catch {
       held += 1;
       continue;
     }
-    const [run] = await db.transaction(async (tx) => {
-      await tx
-        .update(runDispatchIntents)
-        .set({ state: 'ENQUEUED', clearml_task_id: task!.id, error: null, updated_at: new Date() })
-        .where(eq(runDispatchIntents.id, intent.id));
-      const [existing] = await tx.select().from(runs).where(eq(runs.id, intent.run_id)).limit(1);
-      if (!existing || existing.terminal_at) return [existing] as const;
-      await tx
-        .update(runs)
-        .set({
-          dispatch_state: 'enqueued',
-          admission_state: 'ADMITTED',
-          execution_state: 'QUEUED',
-          task_id: task!.id,
-          reason: null,
-          updated_at: new Date(),
-        })
-        .where(eq(runs.id, existing.id));
-      await appendRunEvent(tx, {
-        run_id: existing.id,
-        kind: 'run.queued',
-        detail: { task_id: task!.id, queue: task!.queue ?? null, backend: 'clearml', reconciled: true },
-        destinations: ['discord.thread', 'github.comment'],
-        deliveryKind: 'milestone',
-      });
-      return [existing] as const;
-    });
-    if (run?.job_id) {
-      const [job] = await db.select().from(jobs).where(eq(jobs.id, run.job_id)).limit(1);
-      if (job && ['APPROVED', 'BLOCKED', 'WAITING_FOR_RESOURCES'].includes(job.state)) {
-        let row = job as JobRow;
-        if (row.state === 'APPROVED' || row.state === 'BLOCKED') {
-          row = await transitionJob(row, 'WAITING_FOR_RESOURCES', {
-            actor: 'scheduler',
-            eventType: 'job.reconciled_enqueue',
-            detail: { task_id: task!.id },
-          });
-        }
-        await transitionJob(row, 'QUEUED', {
-          actor: 'scheduler',
-          eventType: 'job.reconciled_enqueue',
-          detail: { task_id: task!.id, backend: 'clearml', external_id: task!.id },
-        });
-      }
+    if (!run) continue;
+    if (newlyBound && !run.terminal_at) bound += 1;
+    if (run.terminal_at || !run.job_id) continue;
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, run.job_id)).limit(1);
+    if (!job) continue;
+    const cancelling = Boolean(run.cancel_requested_at) || job.state === 'CANCELLING';
+    const mapped = mapClearMlTaskStatus(task.status, { cancelling });
+    if (mapped.target === null || mapped.target === 'RUNNING') {
+      await transitionJobToward(job as JobRow, 'QUEUED', {
+        eventType: 'job.reconciled_enqueue',
+        detail: { task_id: task.id, backend: 'clearml', external_id: task.id },
+      }).catch(() => null);
     }
-    bound += 1;
+    if (mapped.target === null) continue;
+    try {
+      const moved = await transitionJobToward(job as JobRow, mapped.target, {
+        eventType: 'job.reconciled_enqueue',
+        detail: { task_id: task.id, backend: 'clearml', external_id: task.id, clearml_status: task.status },
+      });
+      if (!moved) continue;
+      if (mapped.target === 'COMPLETED' || mapped.target === 'FAILED' || mapped.target === 'CANCELLED') {
+        await finalizeRun(run, mapped.target, {
+          latest_issue:
+            mapped.target === 'COMPLETED'
+              ? null
+              : mapped.target === 'CANCELLED'
+                ? 'Cancelled by request.'
+                : `Execution ${task.status}.`,
+          stage: 'dispatch',
+        });
+      } else if (mapped.target === 'RUNNING') {
+        const [fresh] = await db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
+        if (fresh && !fresh.terminal_at && fresh.execution_state !== 'RUNNING') {
+          await db.update(runs).set({ execution_state: 'RUNNING', updated_at: new Date() }).where(eq(runs.id, run.id));
+          await recordRunEvent(run.id, 'run.running', { task_id: task.id });
+        }
+      }
+    } catch {
+      // Leave bound task_id/intent ENQUEUED for the next poll; never fabricate success.
+      held += 1;
+    }
   }
   return { bound, held };
 }
