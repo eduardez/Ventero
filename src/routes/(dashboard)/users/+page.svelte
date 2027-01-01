@@ -1,7 +1,7 @@
 <!-- File: src/routes/(dashboard)/users/+page.svelte
  * Purpose: Users dashboard — Discord identities, roles, quotas and local suspension controls.
  * Backlinks: /api/v1/users, /api/v1/users/[id]/suspend
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { api, asArray } from '$lib/api';
@@ -35,30 +35,35 @@
   const roleTone = (role: string) => role === 'admin' ? 'danger' : role === 'reviewer' ? 'info' : role === 'researcher' ? 'success' : 'muted';
 </script>
 
-<PageHeader title="Users" description="Discord identity principals, role mapping, quota policy references and local suspension." />
+<PageHeader title="Users">
+  {#snippet meta()}
+    <span>Discord identity principals, role mapping, quota policy references and local suspension.</span>
+    <span>{users.length} principals</span>
+  {/snippet}
+</PageHeader>
 
 {#if usersQuery.isError}
-  <div class="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Failed to load users: {String(usersQuery.error)}</div>
+  <div class="banner banner--danger" role="alert">Failed to load users: {String(usersQuery.error)}</div>
 {/if}
 
 {#if usersQuery.isPending}
-  <div class="h-40 animate-pulse rounded-lg border bg-muted/40"></div>
+  <div class="surface-card h-40 animate-pulse"></div>
 {:else if users.length === 0}
-  <Empty title="No principals" description="Users appear after Discord OAuth login." />
+  <div class="surface-card">
+    <Empty title="No principals" description="Users appear after Discord OAuth login." icon="users" />
+  </div>
 {:else}
   <Table>
     <thead><tr><th>Discord user</th><th>Role</th><th>Quota</th><th>Status</th><th></th></tr></thead>
     <tbody>
       {#each users as user (user.discord_user_id ?? user.id ?? user.user_id)}
-        {@const id = String(user.discord_user_id ?? user.id ?? user.user_id ?? '')}
-        {@const suspended = Boolean(user.suspended ?? user.suspended_at)}
         <tr>
-          <td><div class="font-medium">{user.username ?? user.display_name ?? id}</div><div class="font-mono text-xs text-muted-foreground">{id}</div></td>
+          <td><div class="font-medium">{user.username ?? user.display_name ?? String(user.discord_user_id ?? user.id ?? user.user_id ?? '')}</div><div class="font-mono text-xs text-muted-foreground">{String(user.discord_user_id ?? user.id ?? user.user_id ?? '')}</div></td>
           <td><Badge tone={roleTone(String(user.role ?? 'outsider'))}>{user.role ?? '—'}</Badge></td>
           <td class="text-xs text-muted-foreground">{user.quota ?? user.quota_policy ?? 'default'}</td>
-          <td><Badge tone={suspended ? 'danger' : 'success'}>{suspended ? 'suspended' : 'active'}</Badge></td>
+          <td><Badge tone={Boolean(user.suspended ?? user.suspended_at) ? 'danger' : 'success'} dot>{Boolean(user.suspended ?? user.suspended_at) ? 'suspended' : 'active'}</Badge></td>
           <td class="text-right">
-            <Button variant="ghost" size="sm" onclick={() => { target = user; action = suspended ? 'restore' : 'suspend'; }}>{suspended ? 'Restore' : 'Suspend'}</Button>
+            <Button variant="ghost" size="sm" onclick={() => { target = user; action = Boolean(user.suspended ?? user.suspended_at) ? 'restore' : 'suspend'; }}>{Boolean(user.suspended ?? user.suspended_at) ? 'Restore' : 'Suspend'}</Button>
           </td>
         </tr>
       {/each}

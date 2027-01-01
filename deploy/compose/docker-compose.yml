@@ -33,6 +33,9 @@ services:
       SECRET_KEY: dev-only-not-a-real-secret-change-me
       DISCORD_OAUTH_REDIRECT_URI: http://localhost:5173/api/v1/auth/callback
       CLEARML_API_HOST: http://localhost:30036
+      SIMULATION_MODE: "true"
+      SIMULATION_STEP_MS: "500"
+      VENTERO_DISABLE_SCHEDULER: "0"
     ports:
       - '5173:3000'
     depends_on:

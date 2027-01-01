@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cervanteslabs.org/contracts/cervantes-manifest-v1.json",
+  "title": "Cervantes Compute Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "image",
+    "entrypoint"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "kind": {
+      "enum": [
+        "smoke",
+        "training"
+      ]
+    },
+    "image": {
+      "type": "string",
+      "enum": [
+        "pytorch-2-7-cuda12"
+      ]
+    },
+    "entrypoint": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*\\.\\.).+$"
+    },
+    "dataset": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "minigolfo-es-v1",
+        "minigolfo-ca-v1",
+        "synthetic-grid",
+        null
+      ]
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu",
+        "ram_gb",
+        "gpu"
+      ],
+      "properties": {
+        "cpu": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "ram_gb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "gpu": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1
+        }
+      }
+    },
+    "max_runtime_minutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 240
+    }
+  }
+}

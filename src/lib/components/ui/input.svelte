@@ -1,7 +1,7 @@
 <!-- File: src/lib/components/ui/input.svelte
  * Purpose: Form input primitive with bindable value and optional label.
  * Backlinks: jobs wizard, playground, settings, audit filters
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { cn } from '$lib/utils';
   let {
@@ -21,12 +21,15 @@
   } = $props();
 </script>
 <label class="block space-y-1.5">
-  {#if label}<span class="text-xs font-medium text-muted-foreground">{label}</span>{/if}
+  {#if label}<span class="field-label">{label}</span>{/if}
   <input
     {type}
     {placeholder}
     {disabled}
     bind:value
-    class={cn('flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50', className)}
+    class={cn(
+      'transition-ui flex h-8 w-full rounded-control border border-input bg-transparent px-3 py-1 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50 dark:bg-input/30 motion-reduce:transition-none',
+      className
+    )}
   />
 </label>

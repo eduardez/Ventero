@@ -1,7 +1,7 @@
 <!-- File: src/lib/components/ui/tabs.svelte
- * Purpose: Tabs primitive with bindable value and scoped content snippet.
+ * Purpose: Pill-style tabs primitive with bindable value, scoped content snippet and arrow-key navigation.
  * Backlinks: job/worker detail views, settings
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   let {
@@ -13,18 +13,40 @@
     items: Array<{ value: string; label: string }>;
     children?: Snippet<[string]>;
   } = $props();
+
+  function select(index: number) {
+    const next = items[(index + items.length) % items.length];
+    if (next) value = next.value;
+  }
+  function onkeydown(event: KeyboardEvent, index: number) {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      select(index + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      select(index - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      select(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      select(items.length - 1);
+    }
+  }
 </script>
 <div>
-  <div class="mb-3 flex flex-wrap gap-1 border-b" role="tablist">
-    {#each items as item (item.value)}
+  <div class="mb-3 inline-flex flex-wrap gap-1 rounded-lg bg-muted/50 p-1" role="tablist">
+    {#each items as item, index (item.value)}
       <button
         type="button"
         role="tab"
         aria-selected={value === item.value}
+        tabindex={value === item.value ? 0 : -1}
         class={value === item.value
-          ? 'border-b-2 border-primary px-3 py-2 text-sm font-medium text-foreground'
-          : 'px-3 py-2 text-sm text-muted-foreground hover:text-foreground'}
+          ? 'transition-ui rounded-control bg-card px-3 py-1.5 text-sm font-medium text-foreground shadow-sm motion-reduce:transition-none'
+          : 'transition-ui rounded-control px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground motion-reduce:transition-none'}
         onclick={() => (value = item.value)}
+        onkeydown={(event) => onkeydown(event, index)}
       >
         {item.label}
       </button>

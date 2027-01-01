@@ -1,7 +1,8 @@
 /**
  * File: src/routes/api/v1/jobs/+server.ts
  * Purpose: Jobs collection API — GET list (RBAC-filtered, state/owner/limit),
- *          POST create with strict manifest validation (and dry-run),
+ *          POST admin launch (`jobs:launch:admin` + MFA + Origin + Idempotency-Key)
+ *          or contributor submit with strict manifest validation (and dry-run),
  *          PATCH state transition guarded by the domain state machine.
  * Backlinks: src/lib/server/jobs/service.ts, src/lib/server/jobs/manifest.ts,
  *            src/lib/schemas/domain.ts, src/lib/db/schema.ts
@@ -13,7 +14,7 @@ import type { RequestHandler } from './$types';
 import { and, desc, eq, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '$lib/server/db';
-import { jobs, reviews } from '$lib/db/schema';
+import { jobs } from '$lib/db/schema';
 import { canTransition, jobStateSchema } from '$lib/schemas/domain';
 import { assertNotSuspended, hasCapability } from '$lib/server/auth';
 import {
@@ -31,11 +32,19 @@ import {
   transitionJob,
   getJobOr404,
 } from '$lib/server/jobs/service';
+import { admitJob, ADMIN_ORIGIN } from '$lib/server/jobs/admission';
+import { requireAdminMfa, requireSameOrigin } from '$lib/server/auth/mfa';
+import { resolveSession } from '$lib/server/auth';
 
 const createSchema = z.object({
   repo: z.string().min(3).max(200),
   ref: z.string().min(1).max(200).default('main'),
-  commit_sha: z.string().min(1).max(200).optional(),
+  commit_sha: z
+    .string()
+    .max(200)
+    .transform((value) => value.trim())
+    .refine((value) => value.length > 0, 'commit_sha must not be empty')
+    .optional(),
   manifest: manifestSchema.nullable().optional(),
   manifest_overrides: z
     .object({
@@ -55,6 +64,9 @@ const createSchema = z.object({
   params: z.record(z.string(), z.union([z.string().max(256), z.number(), z.boolean()])).optional(),
   max_runtime_minutes: z.coerce.number().int().min(1).max(240).optional(),
   dataset_key: z.string().max(128).optional(),
+  template: z
+    .object({ name: z.string().max(64), version: z.string().max(32) })
+    .optional(),
   priority: z.number().int().min(0).max(10).default(0),
   dry_run: z.boolean().default(false),
 });
@@ -178,6 +190,53 @@ export const POST: RequestHandler = async (event) => {
     throw error(422, `manifest invalid: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  // Admin direct launch (PR05): `jobs:launch:admin` + MFA + Origin + Idempotency-Key.
+  // Non-admin callers keep the contributor submit path (403 if they hold jobs:create only).
+  if (!input.dry_run) {
+    const session = resolveSession(event);
+    if (!session) throw error(401, 'Authentication required');
+    if (hasCapability(session.role, 'jobs:launch:admin')) {
+      requireSameOrigin(event);
+      requireAdminMfa(event);
+      const idem = event.request.headers.get('idempotency-key');
+      if (!idem) throw error(422, 'Idempotency-Key header required for admin launch');
+      const admitted = await admitJob(
+        {
+          repo: input.repo,
+          ref: input.ref,
+          commit_sha: input.commit_sha,
+          template: input.template,
+          manifest: merged,
+          priority: input.priority,
+          trust_profile: input.trust_profile,
+          max_runtime_minutes: input.max_runtime_minutes,
+          vram_gb_required: input.vram_gb_required,
+          needs_bf16: input.needs_bf16,
+          params: input.params,
+          dataset_key: input.dataset_key,
+        },
+        {
+          actor: session.userId,
+          role: session.role,
+          guildId: session.guildId,
+          idempotencyKey: idem,
+          origin: ADMIN_ORIGIN,
+        }
+      );
+      const status = admitted.replayed ? 200 : 201;
+      return json(
+        {
+          job_id: admitted.row.id,
+          display_id: admitted.row.display_id,
+          state: admitted.row.state,
+          idempotent_replay: admitted.replayed,
+          job: jobView(admitted.row),
+        },
+        { status }
+      );
+    }
+  }
+
   if (input.dry_run) {
     return json({
       dry_run: true,
@@ -226,7 +285,7 @@ export const POST: RequestHandler = async (event) => {
       image_digest: parsedManifest.digest,
       owner_discord_user_id: session.userId,
       guild_id: session.guildId,
-      state: 'PENDING_REVIEW',
+      state: 'VALIDATING',
       state_machine: 'v1',
       priority: input.priority,
       resources: m.resources,
@@ -242,18 +301,9 @@ export const POST: RequestHandler = async (event) => {
   await recordJobEvent(
     row.id,
     'job.submitted',
-    { from_state: null, to_state: 'PENDING_REVIEW', manifest_hash: parsedManifest.hash },
+    { from_state: null, to_state: 'VALIDATING', manifest_hash: parsedManifest.hash },
     session.userId
   );
-  await db.insert(reviews).values({
-    job_id: row.id,
-    job_attempt_id: 'n/a',
-    decision: 'pending',
-    decision_detail: { requested_by: session.userId },
-    decided_by: session.userId,
-    resolved: false,
-  });
-
   return json(
     { job_id: row.id, display_id: row.display_id, state: row.state, job: jobView(row) },
     { status: 201 }

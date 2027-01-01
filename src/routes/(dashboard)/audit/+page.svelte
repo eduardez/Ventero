@@ -1,7 +1,7 @@
 <!-- File: src/routes/(dashboard)/audit/+page.svelte
  * Purpose: Audit log exploration with user/job/worker/type/severity/correlation filters and detail payload.
  * Backlinks: /api/v1/audit
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import { api, asArray } from '$lib/api';
@@ -51,41 +51,47 @@
   }
 </script>
 
-<PageHeader title="Audit" description="Immutable operational audit with correlation IDs. Filter across actor, job, worker, type and severity.">
+<PageHeader title="Audit">
+  {#snippet meta()}
+    <span>Immutable operational audit with correlation IDs. Filter across actor, job, worker, type and severity.</span>
+    <span>{events.length} events</span>
+  {/snippet}
   {#snippet actions()}<Button variant="ghost" size="sm" onclick={clearFilters}>Clear filters</Button>{/snippet}
 </PageHeader>
 
-<div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
   <Input label="Search" placeholder="Message or detail…" bind:value={search} />
-  <Input label="User ID" bind:value={userId} />
-  <Input label="Job ID" bind:value={jobId} />
-  <Input label="Worker ID" bind:value={workerId} />
-  <Input label="Event type" bind:value={eventType} />
-  <Input label="Correlation ID" bind:value={correlationId} />
+  <Input label="User ID" class="font-mono" bind:value={userId} />
+  <Input label="Job ID" class="font-mono" bind:value={jobId} />
+  <Input label="Worker ID" class="font-mono" bind:value={workerId} />
+  <Input label="Event type" class="font-mono" bind:value={eventType} />
+  <Input label="Correlation ID" class="font-mono" bind:value={correlationId} />
   <Select label="Severity" bind:value={severity} options={['all', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'].map((s) => ({ value: s, label: s }))} />
 </div>
 
 {#if auditQuery.isError}
-  <div class="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Failed to load audit events: {String(auditQuery.error)}</div>
+  <div class="banner banner--danger" role="alert">Failed to load audit events: {String(auditQuery.error)}</div>
 {/if}
 
 {#if auditQuery.isPending}
-  <div class="h-40 animate-pulse rounded-lg border bg-muted/40"></div>
+  <div class="surface-card h-40 animate-pulse"></div>
 {:else if events.length === 0}
-  <Empty title="No audit events" description="Adjust filters or generate activity through the API playground." />
+  <div class="surface-card">
+    <Empty title="No audit events" description="Adjust filters or generate activity through the API playground." icon="audit" />
+  </div>
 {:else}
   <Table>
     <thead><tr><th>Time</th><th>Type</th><th>Severity</th><th>Actor</th><th>Job</th><th>Worker</th><th>Correlation</th><th></th></tr></thead>
     <tbody>
       {#each events as event (event.id ?? `${event.occurred_at}-${event.event_type}-${event.correlation_id}`)}
         <tr>
-          <td class="whitespace-nowrap text-xs text-muted-foreground">{event.occurred_at ? new Date(event.occurred_at).toLocaleString() : '—'}</td>
+          <td class="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{event.occurred_at ? new Date(event.occurred_at).toLocaleString() : '—'}</td>
           <td class="font-mono text-xs">{event.event_type ?? event.type ?? '—'}</td>
-          <td><Badge tone={severityTone(String(event.severity ?? 'INFO'))}>{event.severity ?? 'INFO'}</Badge></td>
+          <td><Badge tone={severityTone(String(event.severity ?? 'INFO'))} dot>{event.severity ?? 'INFO'}</Badge></td>
           <td class="text-xs">{event.user_id ?? event.actor ?? '—'}</td>
           <td class="font-mono text-xs">{event.job_id ?? '—'}</td>
           <td class="font-mono text-xs">{event.worker_id ?? '—'}</td>
-          <td class="font-mono text-xs">{event.correlation_id ?? '—'}</td>
+          <td class="font-mono text-xs text-muted-foreground">{event.correlation_id ?? '—'}</td>
           <td class="text-right"><Button variant="ghost" size="sm" onclick={() => (selected = event)}>Detail</Button></td>
         </tr>
       {/each}
@@ -94,5 +100,5 @@
 {/if}
 
 <Dialog open={selected !== null} onclose={() => (selected = null)} title={`Audit event — ${selected?.event_type ?? selected?.type ?? ''}`}>
-  <pre class="max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(selected, null, 2)}</pre>
+  <pre class="max-h-80 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(selected, null, 2)}</pre>
 </Dialog>

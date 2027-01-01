@@ -1,28 +1,32 @@
-# Ventero — cervantes-compute MVP
+# Ventero - cervantes-compute MVP
 
-Plataforma privada de gestión y ejecución de experimentos ML sobre GPUs
-aportadas por miembros de CervantesLabs. Panel web administrativo primero;
-integración con ClearML OSS existente (namespace `clearml`, chart 7.15.0,
-Server 2.0) vía API — sin reinstalar ni tocar el despliegue.
+Private platform for managing and running ML experiments on GPUs contributed by
+CervantesLabs members. Admin web console first; integration with the existing
+ClearML OSS deployment (namespace `clearml`, chart 7.15.0, Server 2.0) through
+its API, without reinstalling or modifying the deployment.
 
-Estado: MVP full-stack TypeScript/SvelteKit con adaptadores REST de ClearML,
-scheduler determinista y dispatch fail-closed vía ClearML.
+Status: full-stack TypeScript/SvelteKit MVP with ClearML REST adapters,
+deterministic scheduler, fail-closed dispatch through ClearML, and an explicit
+development-only simulation backend.
 
-## Estructura
+## Structure
 
-| ruta | contenido |
+| path | contents |
 |---|---|
-| `src/routes/(dashboard)/` | Páginas P0: overview, workers, jobs (+ wizard), queues, integrations, settings, users, audit, playground |
-| `src/routes/api/v1/` | API: auth, overview, workers, jobs, queue, scheduling/simulate, config, reviews, integrations, users, audit, health |
-| `src/lib/server/` | Auth/RBAC, scheduler determinista, ClearML REST client, auditoría |
-| `src/lib/db/schema.ts` | Esquema Drizzle PostgreSQL; migraciones SQL en `drizzle/` |
-| `configs/` | catálogos de ejemplo (runtimes, workers) |
-| `deploy/helm/` | chart `cervantes-compute` (preparación; **no aplicar** sin autorización) |
-| `deploy/compose/` | stack dev: postgres + app |
-| `scripts/seed-db.js` | seed idempotente: workers fixture + principales dev por rol |
-| `tests/` | Vitest: scheduler policy, máquina de estados, placement, manifests, RBAC |
+| `src/routes/(dashboard)/` | Pages: overview, workers, jobs (+ wizard and detail), queues, nodes, enroll, integrations, settings, users, audit, playground |
+| `src/routes/api/v1/` | API: auth, overview, workers, jobs (+ logs/metrics/artifacts/actions), queue, scheduling/simulate, config, reviews, integrations, users, audit, nodes, enroll, node, health |
+| `src/lib/server/` | Auth/RBAC/MFA, deterministic scheduler + pg-boss runtime, ClearML REST client, dev simulation, mTLS nodes, audit |
+| `src/lib/db/schema.ts` | Drizzle PostgreSQL schema; SQL migrations in `drizzle/` |
+| `contracts/` | OpenAPI contract and JSON Schema for the manifest |
+| `docs/` | Architecture, ADRs, roadmap, threat model, limitations, guides, MVP report |
+| `devlog/` | Development session log |
+| `deploy/helm/` | `cervantes-compute` chart (preparation; **do not apply** without authorization) |
+| `deploy/compose/` | dev stack: postgres + app (simulation enabled) |
+| `examples/` | Example manifests (GPU smoke and PyTorch training) |
+| `scripts/seed-db.js` | Idempotent seed: fixture workers + dev principals by role |
+| `tests/` | Vitest: domain, scheduler, admission, nodes, simulation |
 
-## Desarrollo local
+## Local development
 
 ```bash
 make setup                   # bun install
@@ -30,22 +34,35 @@ make dev                     # docker compose up -> http://localhost:5173
 make db:generate && make db:migrate && make db:seed
 ```
 
-App suelta: `bun run dev` (login por Discord OAuth2 en `/login`).
-Checks: `bun run test` (Vitest), `bun run check` (svelte-check), `bun run lint:types` (tsc).
+Standalone app: `bun run dev`. Without Discord credentials configured, `/login`
+redirects to `/overview` with a development admin; with `DISCORD_*` present,
+OAuth2 is used.
 
-## Flujo de ejecución
+Checks: `bun run check` (svelte-check), `bun run lint:types` (tsc),
+`bun run test` (Vitest), `bun run build`.
 
-login por Discord (`/login`) → crear job (wizard 6 pasos + scheduling
-preview) → aprobar (admin/reviewer) → dispatch a ClearML (task + cola;
-fail-closed si falta configuración o cola) → logs/eventos/artefactos vía
-adaptadores REST → auditoría y playground. La ejecución ClearML real no se
-contacta en tests ni sin autorización.
+Explicit simulation (development only; `APP_ENV=production` rejects it):
 
-## Reglas
+```bash
+SIMULATION_MODE=true SIMULATION_STEP_MS=200 bun run dev
+```
 
-- No tocar el cluster K3s, ClearML, Docker daemon, SELinux, credenciales
-  reales, Discord real ni entrenamientos reales sin autorización expresa.
-- Sin commit/push salvo autorización del responsable.
-- Idiomas: docs repo español, UI inglés, código/comentarios inglés.
+## Execution flow
 
-Ver `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `deploy/helm/cervantes-compute/`.
+Login -> create job (`VALIDATING`) -> validate (`PENDING_REVIEW` + review) ->
+approve (admin/reviewer) -> dispatch to ClearML or simulation -> logs via SSE,
+events, attempts, metrics, and artifacts -> audit and playground. Without
+simulation and ClearML configuration, dispatch returns 503 fail-closed. Real
+ClearML execution is never contacted in tests or without authorization.
+
+## Rules
+
+- Do not touch the K3s cluster, ClearML, the Docker daemon, SELinux, real
+  credentials, real Discord, or real training jobs without explicit
+  authorization.
+- No commit/push without the owner's authorization.
+- Languages: docs under `docs/` are Spanish; code, comments, UI, skills, and
+  all other documentation are English.
+
+See `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`, and
+`deploy/helm/cervantes-compute/`.

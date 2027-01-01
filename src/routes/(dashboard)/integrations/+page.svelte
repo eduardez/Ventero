@@ -1,7 +1,7 @@
 <!-- File: src/routes/(dashboard)/integrations/+page.svelte
- * Purpose: External integration status and non-destructive connection tests (ClearML, GitHub, Discord).
+ * Purpose: External integration status and non-destructive connection tests (ClearML only; others disabled).
  * Backlinks: /api/v1/integrations, /api/v1/integrations/test-connection
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { api, asArray } from '$lib/api';
@@ -21,54 +21,77 @@
   const integrations = $derived(asArray<Record<string, any>>(integrationsQuery.data, 'integrations', 'items'));
 
   const testMutation = createMutation(() => ({
-    mutationFn: (name: string) => api('/api/v1/integrations/test-connection', {
+    mutationFn: (name: string) => api<Record<string, any>>('/api/v1/integrations/test-connection', {
       method: 'POST',
       body: JSON.stringify({ integration: name }),
     }),
-    onSuccess: (data) => {
-      toast('Connection test completed', 'info');
+    onSuccess: (data, name) => {
+      lastResult = { name, result: data };
+      toast(data?.ok ? 'Connection test succeeded' : 'Connection test failed', data?.ok ? 'success' : 'error');
       queryClient.invalidateQueries({ queryKey: ['integrations'] });
     },
-    onError: (err) => toast(`Test failed: ${String(err)}`, 'error'),
+    onError: (err, name) => {
+      lastResult = { name, result: { ok: false, status: 'error', error: String(err) } };
+      toast(`Test failed: ${String(err)}`, 'error');
+    },
   }));
-  let lastResult = $state<Record<string, any> | null>(null);
+  let lastResult = $state<{ name: string; result: Record<string, any> } | null>(null);
+  function providerName(integration: Record<string, any>): string {
+    return String(integration.provider ?? integration.id ?? integration.name ?? 'integration');
+  }
+  function canTest(integration: Record<string, any>): boolean {
+    return providerName(integration) === 'clearml' && integration.status === 'configured';
+  }
   function runTest(name: string) {
-    testMutation.mutate(name, { onSuccess: (data) => { lastResult = { name, result: data }; } });
+    testMutation.mutate(name);
   }
 </script>
 
-<PageHeader title="Integrations" description="Configured providers and non-destructive connection checks." />
+<PageHeader title="Integrations">
+  {#snippet meta()}
+    <span>Configured providers and non-destructive connection checks.</span>
+    <span>{integrations.length} providers</span>
+  {/snippet}
+</PageHeader>
 
 {#if integrationsQuery.isError}
-  <div class="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Failed to load integrations: {String(integrationsQuery.error)}</div>
+  <div class="banner banner--danger" role="alert">Failed to load integrations: {String(integrationsQuery.error)}</div>
 {/if}
 
 {#if integrationsQuery.isPending}
-  <div class="grid gap-4 sm:grid-cols-2"><div class="h-36 animate-pulse rounded-lg border bg-muted/40"></div><div class="h-36 animate-pulse rounded-lg border bg-muted/40"></div></div>
+  <div class="grid gap-4 sm:grid-cols-2"><div class="surface-card h-36 animate-pulse"></div><div class="surface-card h-36 animate-pulse"></div></div>
 {:else if integrations.length === 0}
-  <Empty title="No integrations reported" description="The integrations endpoint returned no entries." />
+  <div class="surface-card">
+    <Empty title="No integrations reported" description="The integrations endpoint returned no entries." icon="integrations" />
+  </div>
 {:else}
   <div class="grid gap-4 sm:grid-cols-2">
-    {#each integrations as integration (integration.name ?? integration.id ?? integration.provider)}
-      {@const name = String(integration.name ?? integration.id ?? integration.provider ?? 'integration')}
+    {#each integrations as integration (integration.id ?? integration.provider ?? integration.name)}
       <Card class="p-5">
         <div class="flex items-start justify-between gap-3">
-          <div>
-            <h2 class="font-semibold">{name}</h2>
+          <div class="min-w-0">
+            <h2 class="font-display text-sm font-semibold">{String(integration.name ?? integration.id ?? integration.provider ?? 'integration')}</h2>
             {#if integration.description}<p class="mt-1 text-xs text-muted-foreground">{integration.description}</p>{/if}
           </div>
-          <Badge tone={integration.status === 'ok' || integration.status === 'connected' || integration.healthy ? 'success' : integration.status === 'error' ? 'danger' : 'muted'}>
+          <Badge tone={integration.status === 'ok' || integration.status === 'connected' || integration.healthy ? 'success' : integration.status === 'error' ? 'danger' : 'muted'} dot>
             {integration.status ?? integration.state ?? 'unknown'}
           </Badge>
         </div>
         <dl class="mt-3 space-y-1 text-xs text-muted-foreground">
-          {#if integration.host}<div class="flex justify-between"><dt>Host</dt><dd class="font-mono">{integration.host}</dd></div>{/if}
-          {#if integration.last_checked_at}<div class="flex justify-between"><dt>Last checked</dt><dd>{integration.last_checked_at}</dd></div>{/if}
+          {#if integration.host}<div class="flex justify-between gap-3"><dt>Host</dt><dd class="truncate font-mono">{integration.host}</dd></div>{/if}
+          {#if integration.last_checked_at}<div class="flex justify-between gap-3"><dt>Last checked</dt><dd>{integration.last_checked_at}</dd></div>{/if}
         </dl>
         <div class="mt-4 flex items-center justify-between gap-2">
-          <Button variant="outline" size="sm" disabled={testMutation.isPending} onclick={() => runTest(name)}>
-            {testMutation.isPending && testMutation.variables === name ? 'Testing…' : 'Test connection'}
-          </Button>
+          {#if canTest(integration)}
+            <Button variant="outline" size="sm" disabled={testMutation.isPending} onclick={() => runTest(providerName(integration))}>
+              {testMutation.isPending && testMutation.variables === providerName(integration) ? 'Testing…' : 'Test connection'}
+            </Button>
+          {:else}
+            <Button variant="outline" size="sm" disabled>Test connection</Button>
+          {/if}
+          <span class="text-[11px] text-muted-foreground">
+            {integration.status !== 'configured' ? 'not configured' : canTest(integration) ? 'live auth check (ClearML)' : 'live test not implemented'}
+          </span>
         </div>
       </Card>
     {/each}
@@ -76,8 +99,8 @@
 {/if}
 
 {#if lastResult}
-  <section class="mt-6">
-    <h2 class="mb-2 text-sm font-semibold">Last test result — {lastResult.name}</h2>
-    <pre class="max-h-64 overflow-auto rounded-md border bg-muted p-3 text-xs">{JSON.stringify(lastResult.result, null, 2)}</pre>
+  <section>
+    <h2 class="mb-2 font-display text-sm font-semibold">Last test result — {lastResult.name}</h2>
+    <pre class="max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(lastResult.result, null, 2)}</pre>
   </section>
 {/if}

@@ -1,15 +1,25 @@
 <!-- File: src/lib/components/aspa/page-header.svelte
- * Purpose: Page title/description header with optional action snippet.
+ * Purpose: Sticky-capable page title row with actions and optional meta snippet (no subtitle prose).
  * Backlinks: all dashboard pages
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  let { title, description = '', actions }: { title: string; description?: string; actions?: Snippet } = $props();
+  let {
+    title,
+    description = '',
+    meta,
+    actions,
+  }: { title: string; description?: string; meta?: Snippet; actions?: Snippet } = $props();
 </script>
-<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
-  <div>
-    <h1 class="text-2xl font-semibold tracking-tight">{title}</h1>
-    {#if description}<p class="mt-1 text-sm text-muted-foreground">{description}</p>{/if}
+
+<header class="page-header">
+  <div class="page-header__lead">
+    <h1 class="page-title">{title}</h1>
   </div>
-  {#if actions}<div class="flex items-center gap-2">{@render actions()}</div>{/if}
-</div>
+  {#if actions}<div class="page-actions">{@render actions()}</div>{/if}
+  {#if meta || description}
+    <div class="page-meta">
+      {#if meta}{@render meta()}{:else if description}<p>{description}</p>{/if}
+    </div>
+  {/if}
+</header>

@@ -14,15 +14,20 @@ import { db } from '$lib/server/db';
 import { workers } from '$lib/db/schema';
 import { requireCap } from '$lib/server/jobs/service';
 import { recordAudit } from '$lib/server/audit/record';
-import type { WorkerState } from '$lib/schemas/domain';
+import { canTransitionWorker, type WorkerState } from '$lib/schemas/domain';
 
-const ACTIONS: Record<string, { state: WorkerState; from?: WorkerState[] }> = {
-  pause: { state: 'PAUSED', from: ['AVAILABLE', 'BUSY'] },
-  resume: { state: 'AVAILABLE', from: ['PAUSED', 'DRAINING', 'QUARANTINED', 'OFFLINE'] },
-  drain: { state: 'DRAINING', from: ['AVAILABLE', 'BUSY', 'PAUSED'] },
-  quarantine: { state: 'QUARANTINED', from: ['PENDING_APPROVAL', 'AVAILABLE', 'BUSY', 'PAUSED', 'DRAINING', 'OFFLINE', 'UNKNOWN'] },
-  approve: { state: 'AVAILABLE', from: ['PENDING_APPROVAL'] },
-};
+const ACTIONS = ['pause', 'resume', 'drain', 'quarantine', 'approve'] as const;
+type WorkerAction = (typeof ACTIONS)[number];
+
+function targetState(action: WorkerAction, from: WorkerState): WorkerState {
+  if (action === 'pause') return 'PAUSED';
+  if (action === 'resume') return 'AVAILABLE';
+  if (action === 'drain') return 'DRAINING';
+  if (action === 'quarantine') return 'QUARANTINED';
+  // Quarantined workers re-enter via PENDING_APPROVAL, then a second approve
+  // moves them to AVAILABLE. Other pending states can be approved directly.
+  return from === 'QUARANTINED' ? 'PENDING_APPROVAL' : 'AVAILABLE';
+}
 
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -30,8 +35,8 @@ function isUuid(value: string): boolean {
 
 export const POST: RequestHandler = async (event) => {
   const session = requireCap(event, 'workers:manage');
-  const action = ACTIONS[event.params.action];
-  if (!action) throw error(404, `unknown worker action: ${event.params.action}`);
+  const action = event.params.action as WorkerAction;
+  if (!ACTIONS.includes(action)) throw error(404, `unknown worker action: ${event.params.action}`);
 
   const id = event.params.id;
   const [row] = await db
@@ -46,12 +51,13 @@ export const POST: RequestHandler = async (event) => {
   if (!row) throw error(404, 'worker not found');
 
   const from = row.state as WorkerState;
-  if (action.from && !action.from.includes(from)) {
+  const next = targetState(action, from);
+  if (!canTransitionWorker(from, next)) {
     throw error(409, `cannot ${event.params.action} worker in state ${from}`);
   }
 
   const now = new Date();
-  const patch: Record<string, unknown> = { state: action.state, updated_at: now };
+  const patch: Record<string, unknown> = { state: next, updated_at: now };
   if (event.params.action === 'quarantine') patch.trust_profile = 'QUARANTINED';
   if (event.params.action === 'approve' && row.trust_profile === 'QUARANTINED') patch.trust_profile = 'REVIEWED_RESEARCH';
 
@@ -61,7 +67,7 @@ export const POST: RequestHandler = async (event) => {
     event_type: `worker.${event.params.action}`,
     user_id: session.userId,
     worker_id: String(row.id),
-    detail: { worker_id: String(row.id), worker_name: row.name, from_state: from, to_state: action.state },
+    detail: { worker_id: String(row.id), worker_name: row.name, from_state: from, to_state: next },
   });
 
   return json({

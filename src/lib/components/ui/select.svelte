@@ -1,8 +1,9 @@
 <!-- File: src/lib/components/ui/select.svelte
  * Purpose: Native select primitive with bindable value and typed options.
  * Backlinks: dashboard filters and forms
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
+  import { cn } from '$lib/utils';
   let {
     value = $bindable(''),
     label = '',
@@ -16,10 +17,13 @@
   } = $props();
 </script>
 <label class="block space-y-1.5">
-  {#if label}<span class="text-xs font-medium text-muted-foreground">{label}</span>{/if}
+  {#if label}<span class="field-label">{label}</span>{/if}
   <select
     bind:value
-    class={'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ' + className}
+    class={cn(
+      'transition-ui flex h-8 w-full rounded-control border border-input bg-transparent px-3 py-1 text-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:bg-input/30 motion-reduce:transition-none',
+      className
+    )}
   >
     {#each options as option (option.value)}
       <option value={option.value}>{option.label}</option>

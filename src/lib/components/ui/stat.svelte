@@ -1,12 +1,24 @@
 <!-- File: src/lib/components/ui/stat.svelte
- * Purpose: Compact metric card for dashboards.
- * Backlinks: overview, queues, workers pages
- * Last: 2025-12-30 -->
+ * Purpose: Metric card for dashboards — label, tabular value, optional hint.
+ * Backlinks: overview, queues pages
+ -->
 <script lang="ts">
-  let { label, value, hint = '' }: { label: string; value: string | number; hint?: string } = $props();
+  let {
+    label,
+    value,
+    hint = '',
+    tone = 'default',
+  }: { label: string; value: string | number; hint?: string; tone?: 'default' | 'danger' | 'success' } = $props();
+  const tones: Record<string, string> = {
+    default: 'text-foreground',
+    danger: 'text-destructive',
+    success: 'text-success',
+  };
 </script>
-<div class="rounded-lg border bg-card p-4">
-  <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
-  <div class="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-  {#if hint}<div class="mt-1 text-xs text-muted-foreground">{hint}</div>{/if}
+<div class="surface-card p-4">
+  <div class="metric">
+    <div class="metric__label">{label}</div>
+    <div class={'metric__value ' + (tones[tone] ?? tones.default)}>{value}</div>
+    {#if hint}<div class="metric__hint">{hint}</div>{/if}
+  </div>
 </div>

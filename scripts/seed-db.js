@@ -130,8 +130,36 @@ async function main() {
         [p.discord_user_id, p.role, JSON.stringify(p.role_snapshot)]
       );
     }
+    // Approved template catalogue (PR05): golfo-v1 pinned runtime + schema.
+    const templates = [
+      {
+        name: 'golfo-v1',
+        version: '1.0.0',
+        params_schema: {
+          type: 'object',
+          properties: {
+            dataset: { enum: ['minigolfo-es-v1', 'minigolfo-ca-v1', 'synthetic-grid'] },
+            max_runtime_minutes: { type: 'integer', minimum: 1, maximum: 240 },
+            vram_gb_required: { type: 'integer', minimum: 1 },
+            needs_bf16: { type: 'boolean' },
+          },
+          additionalProperties: true,
+        },
+        image: 'pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime',
+        image_digest: 'sha256:2b59b1b91885677814f78be1f8df48a25d5dc952eb6580eaecfefca510f9afd3',
+      },
+    ];
+    for (const t of templates) {
+      await client.query(
+        `INSERT INTO template_versions
+           (name, version, params_schema, image, image_digest, approved_by, approved_at)
+         VALUES ($1,$2,$3,$4,$5,'seed',now())
+         ON CONFLICT (name, version) DO NOTHING`,
+        [t.name, t.version, JSON.stringify(t.params_schema), t.image, t.image_digest]
+      );
+    }
     await client.query('COMMIT');
-    console.log(`seeded ${workers.length} workers, ${principals.length} principals`);
+    console.log(`seeded ${workers.length} workers, ${principals.length} principals, ${templates.length} templates`);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;

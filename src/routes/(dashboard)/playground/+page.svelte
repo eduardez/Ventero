@@ -1,7 +1,7 @@
 <!-- File: src/routes/(dashboard)/playground/+page.svelte
  * Purpose: API Playground — run contract-defined /api/v1 paths with JSON bodies, sanitized curl, history and destructive confirmation.
  * Backlinks: /api/v1/** endpoints, OpenAPI contract
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import PageHeader from '$lib/components/aspa/page-header.svelte';
   import Card from '$lib/components/ui/card.svelte';
@@ -53,7 +53,8 @@
     }
   }
   function curlCommand(): string {
-    const parts = [`curl -X ${method}`, `'${window.location.origin}${path}'`];
+    const origin = typeof window === 'undefined' ? '' : window.location.origin;
+    const parts = [`curl -X ${method}`, `'${origin}${path}'`];
     if (body.trim()) parts.push("-H 'Content-Type: application/json'", `-d '${body.replace(/'/g, "'\\''")}'`);
     return parts.join(' ');
   }
@@ -90,19 +91,23 @@
   }
 </script>
 
-<PageHeader title="API Playground" description="Execute only paths defined in the vendored contract. No arbitrary URLs. Destructive requests require confirmation." />
+<PageHeader title="API Playground">
+  {#snippet meta()}
+    <span>Execute only paths defined in the vendored contract. No arbitrary URLs. Destructive requests require confirmation.</span>
+  {/snippet}
+</PageHeader>
 
 <div class="grid gap-6 lg:grid-cols-3">
   <Card class="p-5 lg:col-span-2">
     <div class="grid gap-3 sm:grid-cols-3">
       <Select label="Known endpoint" bind:value={selectedIndex} options={endpoints.map((ep, i) => ({ value: String(i), label: `${ep.method} ${ep.label}` }))} />
       <Select label="Method" bind:value={method} options={(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const).map((m) => ({ value: m, label: m }))} />
-      <Input label="Path (must start /api/v1/)" bind:value={path} />
+      <Input label="Path (must start /api/v1/)" class="font-mono" bind:value={path} />
     </div>
     {#if method !== 'GET'}
       <label class="mt-4 block space-y-1.5">
-        <span class="text-xs font-medium text-muted-foreground">JSON body</span>
-        <textarea bind:value={body} rows="7" class="w-full rounded-md border border-input bg-background p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"></textarea>
+        <span class="field-label">JSON body</span>
+        <textarea bind:value={body} rows="7" class="w-full rounded-control border border-input bg-transparent p-3 font-mono text-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:bg-input/30"></textarea>
       </label>
     {/if}
     <div class="mt-4 flex flex-wrap items-center gap-3">
@@ -113,34 +118,34 @@
     {#if response}
       <div class="mt-5 space-y-2">
         <div class="flex flex-wrap items-center gap-3 text-xs">
-          <Badge tone={response.status < 300 ? 'success' : response.status < 500 ? 'warning' : 'danger'}>HTTP {response.status}</Badge>
+          <Badge tone={response.status < 300 ? 'success' : response.status < 500 ? 'warning' : 'danger'} dot>HTTP {response.status}</Badge>
           <span class="text-muted-foreground">Request ID: <span class="font-mono">{response.requestId}</span></span>
-          <span class="text-muted-foreground">{response.durationMs} ms</span>
+          <span class="text-muted-foreground tabular-nums">{response.durationMs} ms</span>
         </div>
-        <pre class="max-h-80 overflow-auto rounded-md border bg-muted p-3 text-xs">{response.body}</pre>
+        <pre class="max-h-80 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{response.body}</pre>
       </div>
     {/if}
   </Card>
 
   <div class="space-y-6">
     <Card class="p-5">
-      <h2 class="mb-3 text-sm font-semibold">Sanitized curl</h2>
-      <pre class="overflow-auto rounded-md bg-muted p-3 text-xs">{curlCommand()}</pre>
+      <h2 class="mb-3 font-display text-sm font-semibold">Sanitized curl</h2>
+      <pre class="overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{curlCommand()}</pre>
       <p class="mt-2 text-xs text-muted-foreground">No cookies, tokens or secrets are included.</p>
     </Card>
     <Card class="p-5">
-      <h2 class="mb-3 text-sm font-semibold">History</h2>
+      <h2 class="mb-3 font-display text-sm font-semibold">History</h2>
       {#if history.length === 0}
-        <Empty title="No requests yet" description="Executed calls appear here with status and request ID." />
+        <Empty title="No requests yet" description="Executed calls appear here with status and request ID." icon="playground" />
       {:else}
-        <ul class="space-y-2">
+        <ul class="list-reset">
           {#each history as item (item.id)}
-            <li class="rounded-md border px-3 py-2 text-xs">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-mono">{item.method} {item.path}</span>
+            <li class="list-row flex-col items-start gap-1">
+              <div class="flex w-full items-center justify-between gap-2">
+                <span class="truncate font-mono text-xs">{item.method} {item.path}</span>
                 <Badge tone={item.status < 300 ? 'success' : 'danger'}>{item.status}</Badge>
               </div>
-              <div class="mt-1 text-muted-foreground">{item.at} · req {item.requestId}</div>
+              <div class="text-[11px] text-muted-foreground">{item.at} · req <span class="font-mono">{item.requestId}</span></div>
             </li>
           {/each}
         </ul>

@@ -1,0 +1,1561 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ventero (cervantes-compute) API",
+    "version": "0.1.0",
+    "description": "Control plane API for CervantesLabs contributed-GPU jobs. PostgreSQL is the source of truth; ClearML is the execution backend (or explicit development simulation)."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5173"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "ventero_session"
+      },
+      "nodeCert": {
+        "type": "mutualTLS",
+        "description": "Node certificate verified against node_credentials fingerprint"
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/health/live": {
+      "get": {
+        "summary": "Liveness probe",
+        "tags": [
+          "health"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/health/ready": {
+      "get": {
+        "summary": "Readiness probe (PostgreSQL)",
+        "tags": [
+          "health"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/whoami": {
+      "get": {
+        "summary": "Current session principal",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "Destroy session",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/overview": {
+      "get": {
+        "summary": "Operational snapshot",
+        "tags": [
+          "overview"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/workers": {
+      "get": {
+        "summary": "Worker inventory",
+        "tags": [
+          "workers"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "summary": "List jobs",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create job (VALIDATING) or dry-run validate",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Guarded state transition",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "summary": "Job detail with manifest, events, attempts",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/validate": {
+      "post": {
+        "summary": "Advance VALIDATING to PENDING_REVIEW",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/approve": {
+      "post": {
+        "summary": "Approve pending job",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/reject": {
+      "post": {
+        "summary": "Reject pending job",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/dispatch": {
+      "post": {
+        "summary": "Dispatch approved/retryable job",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/retry": {
+      "post": {
+        "summary": "Retry failed job",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/cancel": {
+      "post": {
+        "summary": "Cancel job and release reservations",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/clone": {
+      "post": {
+        "summary": "Clone job",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/logs": {
+      "get": {
+        "summary": "Log lines (JSON or ?stream=1 SSE)",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/metrics": {
+      "get": {
+        "summary": "Metric events for job attempts",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/artifacts": {
+      "get": {
+        "summary": "Artifact metadata or inline download",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}/attempts": {
+      "get": {
+        "summary": "Attempt history",
+        "tags": [
+          "jobs"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/queue": {
+      "get": {
+        "summary": "Queue and scheduler state",
+        "tags": [
+          "queue"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/config": {
+      "get": {
+        "summary": "Latest config revision per key",
+        "tags": [
+          "config"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/config/{key}": {
+      "get": {
+        "summary": "Revision history for one key",
+        "tags": [
+          "config"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      },
+      "put": {
+        "summary": "Append config revision (critical keys need confirm)",
+        "tags": [
+          "config"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/config/{key}/rollback": {
+      "post": {
+        "summary": "Append a revision copying a historical value",
+        "tags": [
+          "config"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/reviews": {
+      "get": {
+        "summary": "Pending/resolved reviews",
+        "tags": [
+          "reviews"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations": {
+      "get": {
+        "summary": "Integration configuration status",
+        "tags": [
+          "integrations"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/test-connection": {
+      "post": {
+        "summary": "Non-destructive connection test (ClearML)",
+        "tags": [
+          "integrations"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "summary": "Principal directory",
+        "tags": [
+          "users"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/audit": {
+      "get": {
+        "summary": "Audit log query",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/nodes": {
+      "get": {
+        "summary": "Maritornes node inventory",
+        "tags": [
+          "nodes"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/nodes/{id}/revoke": {
+      "post": {
+        "summary": "Revoke active node certificates",
+        "tags": [
+          "nodes"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/enroll/sessions": {
+      "get": {
+        "summary": "Enrollment sessions",
+        "tags": [
+          "enroll"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/enroll/sessions/{code}/approve": {
+      "post": {
+        "summary": "Approve enrollment",
+        "tags": [
+          "enroll"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/enroll/sessions/{code}/reject": {
+      "post": {
+        "summary": "Reject enrollment",
+        "tags": [
+          "enroll"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/node/inventory": {
+      "put": {
+        "summary": "Node inventory (mTLS)",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/node/heartbeat": {
+      "post": {
+        "summary": "Node heartbeat 8 KiB, 6/min",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/node/claim": {
+      "post": {
+        "summary": "Claim one compatible offer or 204",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/node/reconcile": {
+      "get": {
+        "summary": "Active attempt + generation for startup reconciliation",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/node/renew": {
+      "post": {
+        "summary": "Renew node certificate",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/attempts/{id}/start": {
+      "post": {
+        "summary": "Idempotent start confirmation",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/attempts/{id}/lease": {
+      "post": {
+        "summary": "Renew lease; returns continue/want_cancel/want_checkpoint",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/attempts/{id}/events": {
+      "post": {
+        "summary": "Typed event batch 64 KiB / 100 samples, contiguous ACK",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/attempts/{id}/artifacts": {
+      "post": {
+        "summary": "Request signed object upload grant",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/uploads/{token}": {
+      "put": {
+        "summary": "Signed artifact PUT validated by size and sha256",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/attempts/{id}/finish": {
+      "post": {
+        "summary": "Finish attempt with exit code, summary, hashes",
+        "security": [
+          {
+            "nodeCert": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/outbox": {
+      "get": {
+        "summary": "Outbox sync state",
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    }
+  }
+}

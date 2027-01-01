@@ -3,7 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#f7f8fb" />
+    <script>
+      (() => {
+        try {
+          const stored = localStorage.getItem('ventero-theme');
+          const mode = stored === 'light' || stored === 'dark' ? stored : 'system';
+          const dark = mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (_) {}
+      })();
+    </script>
     %sveltekit.head%
     <title>Ventero — cervantes-compute</title>
   </head>

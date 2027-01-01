@@ -75,6 +75,19 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
                   key: {{ .Values.secrets.clearmlApiSecretKey }}
+            # Internal node CA (PR04) — secret supplied out of band, never in git.
+            - name: MARITORNES_CA_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.nodes.caExistingSecret | default "cervantes-compute-node-ca" }}
+                  key: {{ .Values.nodes.caKeyField | default "ca.key" }}
+                  optional: true
+            - name: MARITORNES_CA_CERT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.nodes.caExistingSecret | default "cervantes-compute-node-ca" }}
+                  key: {{ .Values.nodes.caCertField | default "ca.crt" }}
+                  optional: true
           livenessProbe:
             httpGet:
               path: /api/v1/health/live

@@ -1,14 +1,22 @@
 <!-- File: src/routes/login/+page.svelte
- * Purpose: Discord OAuth login entry.
+ * Purpose: Discord OAuth login entry — shell-less split layout with job lifecycle panel.
  * Backlinks: /api/v1/auth, src/routes/(dashboard)/+layout.server.ts
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { api } from '$lib/api';
-  import Card from '$lib/components/ui/card.svelte';
   import Button from '$lib/components/ui/button.svelte';
   import ToastViewport, { toast } from '$lib/components/ui/toast.svelte';
 
   let busy = $state(false);
+
+  const lifecycle = [
+    { state: 'SUBMITTED', tone: 'text-warning-foreground' },
+    { state: 'VALIDATING', tone: 'text-primary' },
+    { state: 'PENDING_REVIEW', tone: 'text-primary' },
+    { state: 'QUEUED', tone: 'text-primary' },
+    { state: 'RUNNING', tone: 'text-primary' },
+    { state: 'COMPLETED', tone: 'text-success' },
+  ];
 
   async function oauth() {
     busy = true;
@@ -23,19 +31,43 @@
   }
 </script>
 
-<main class="flex min-h-screen items-center justify-center bg-background p-6">
-  <Card class="w-full max-w-sm p-6">
-    <div class="mb-4 flex items-center gap-2">
-      <span class="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">V</span>
-      <div>
-        <h1 class="text-base font-semibold">Ventero</h1>
-        <p class="text-xs text-muted-foreground">cervantes-compute</p>
+<main class="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+  <section class="flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-16">
+    <div class="mx-auto w-full max-w-sm">
+      <div class="mb-8 flex items-center gap-2.5">
+        <span class="flex h-9 w-9 items-center justify-center rounded-control bg-primary font-display text-sm font-bold text-primary-foreground">V</span>
+        <div>
+          <h1 class="font-display text-xl font-semibold tracking-tight">Ventero</h1>
+          <p class="text-xs text-muted-foreground">cervantes-compute</p>
+        </div>
+      </div>
+      <p class="mb-6 text-sm text-muted-foreground">
+        Sign in with Discord to operate the GPU fleet. Access requires membership in the configured guild.
+      </p>
+      <Button size="lg" class="w-full" disabled={busy} onclick={oauth}>
+        {busy ? 'Redirecting…' : 'Continue with Discord'}
+      </Button>
+      <p class="mt-4 text-xs text-muted-foreground">
+        Privileged operations fail closed while Discord is unavailable.
+      </p>
+    </div>
+  </section>
+
+  <section class="hidden border-l border-border/60 bg-card lg:flex lg:flex-col lg:justify-center lg:p-16" aria-hidden="true">
+    <div class="mx-auto w-full max-w-md">
+      <p class="text-xs font-medium text-muted-foreground">Job lifecycle</p>
+      <ol class="mt-4 space-y-3">
+        {#each lifecycle as step, index (step.state)}
+          <li class="flex items-center gap-3 text-sm">
+            <span class="flex h-6 w-6 items-center justify-center rounded-full bg-muted/60 font-mono text-[11px] text-muted-foreground">{index + 1}</span>
+            <span class={'font-mono text-xs ' + step.tone}>{step.state}</span>
+          </li>
+        {/each}
+      </ol>
+      <div class="mt-8 border-t border-border/60 pt-4 text-xs text-muted-foreground">
+        PostgreSQL is the source of truth. ClearML is the execution backend, never the record.
       </div>
     </div>
-    <p class="mb-4 text-xs text-muted-foreground">
-      Sign in with Discord. Access requires membership in the configured guild.
-    </p>
-    <Button variant="outline" class="w-full" disabled={busy} onclick={oauth}>Continue with Discord</Button>
-  </Card>
+  </section>
 </main>
 <ToastViewport />

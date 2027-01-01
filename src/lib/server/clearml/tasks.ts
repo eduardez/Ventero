@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 import { ClearMLClient, getClearMLClient, unwrap } from './client';
+import type { JobState } from '$lib/schemas/domain';
 
 export const CLEARML_TASK_STATUSES = [
   'created',
@@ -19,6 +20,52 @@ export const CLEARML_TASK_STATUSES = [
   'completed',
   'unknown',
 ] as const;
+
+/** Map a ClearML task status to the local job state we can safely apply. */
+export function mapClearMlTaskStatus(status: string): {
+  target: 'RUNNING' | 'COMPLETED' | 'FAILED' | null;
+  attemptState?: 'RUNNING' | 'FINISHED';
+  outcome?: 'FINISHED' | 'FAILED';
+} {
+  const normalized = status.trim().toLowerCase();
+  if (normalized === 'in_progress' || normalized === 'running') {
+    return { target: 'RUNNING', attemptState: 'RUNNING' };
+  }
+  if (normalized === 'completed' || normalized === 'published') {
+    return { target: 'COMPLETED', attemptState: 'FINISHED', outcome: 'FINISHED' };
+  }
+  if (normalized === 'failed' || normalized === 'stopped') {
+    return { target: 'FAILED', attemptState: 'FINISHED', outcome: 'FAILED' };
+  }
+  // created/queued/unknown do not justify a job transition.
+  return { target: null };
+}
+
+/**
+ * Plan the local state-machine steps from `from` to a ClearML target state.
+ * Returns null when the target cannot be legally reached from the current job
+ * state (for example, an in-progress task on a job already cancelling).
+ */
+export function clearmlTransitionPath(
+  from: JobState,
+  target: 'RUNNING' | 'COMPLETED' | 'FAILED'
+): JobState[] | null {
+  if (target === 'RUNNING') {
+    if (from === 'QUEUED') return ['STARTING', 'RUNNING'];
+    if (from === 'STARTING') return ['RUNNING'];
+    if (from === 'RUNNING') return [];
+    return null;
+  }
+  if (target === 'COMPLETED') {
+    if (from === 'QUEUED') return ['STARTING', 'RUNNING', 'COMPLETED'];
+    if (from === 'STARTING') return ['RUNNING', 'COMPLETED'];
+    if (from === 'RUNNING') return ['COMPLETED'];
+    return null;
+  }
+  if (from === 'QUEUED') return ['STARTING', 'FAILED'];
+  if (from === 'STARTING' || from === 'RUNNING' || from === 'CANCELLING') return ['FAILED'];
+  return null;
+}
 
 export const clearmlTaskSchema = z.object({
   id: z.string(),

@@ -31,6 +31,8 @@ import { createTask, dequeueTask, enqueueTask, stopTask } from '$lib/server/clea
 import { parseManifest, type ParsedManifest } from '$lib/server/jobs/manifest';
 import { selectWorkerForJob } from '$lib/server/scheduler/policy';
 import type { WorkerRecord } from '$lib/server/workers/capabilities';
+import { assertSimulationAllowed } from '$lib/server/simulation-policy';
+import { newSimulationTaskId, scheduleSimulation } from '$lib/server/simulation';
 
 export type JobRow = typeof jobs.$inferSelect;
 
@@ -220,8 +222,9 @@ function errorMessage(e: unknown): string {
 
 export interface DispatchPreflight {
   worker: WorkerRecord;
-  client: ClearMLClient;
-  queue: ClearMLQueue;
+  client: ClearMLClient | null;
+  queue: ClearMLQueue | null;
+  simulation: boolean;
 }
 
 /** ClearML config, worker selection and queue lookup — no DB mutation. */
@@ -233,12 +236,21 @@ export async function preflightDispatch(job: JobRow): Promise<DispatchPreflight>
     throw error(409, 'job manifest is invalid');
   }
 
-  let client: ClearMLClient;
+  let simulation = false;
   try {
-    getClearMLConfig();
-    client = getClearMLClient();
+    simulation = assertSimulationAllowed();
   } catch (e) {
-    throw error(503, `ClearML dispatch unavailable: ${errorMessage(e)}`);
+    throw error(503, `simulation backend unavailable: ${errorMessage(e)}`);
+  }
+
+  let client: ClearMLClient | null = null;
+  if (!simulation) {
+    try {
+      getClearMLConfig();
+      client = getClearMLClient();
+    } catch (e) {
+      throw error(503, `ClearML dispatch unavailable: ${errorMessage(e)}`);
+    }
   }
 
   const selection = await selectWorkerForJob({
@@ -255,15 +267,18 @@ export async function preflightDispatch(job: JobRow): Promise<DispatchPreflight>
     throw error(409, `scheduling rejected: ${selection.reason}${detail}`);
   }
 
+  if (simulation) {
+    return { worker: selection.worker, client: null, queue: null, simulation: true };
+  }
   let queue: ClearMLQueue | null;
   try {
-    queue = await getQueueByName(selection.worker.queue, client);
+    queue = await getQueueByName(selection.worker.queue, client!);
   } catch (e) {
     if (isHttpError(e)) throw e;
     throw error(503, `ClearML dispatch unavailable: ${errorMessage(e)}`);
   }
   if (!queue) throw error(503, `ClearML queue not found: ${selection.worker.queue}`);
-  return { worker: selection.worker, client, queue };
+  return { worker: selection.worker, client, queue, simulation: false };
 }
 
 const DISPATCHABLE_STATES: ReadonlySet<string> = new Set([
@@ -280,6 +295,7 @@ export function assertDispatchable(job: JobRow): void {
     throw error(409, `cannot dispatch job in state ${job.state}`);
   }
   if (job.attempts >= job.max_attempts) throw error(409, 'max attempts reached');
+  if (job.state === 'CANCELLING') throw error(409, 'cannot dispatch job while cancelling');
 }
 
 async function releaseReservation(jobId: string, workerId: string): Promise<void> {
@@ -340,23 +356,27 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
 
   let taskId: string | null = null;
   let enqueued = false;
-  try {
-    const task = await createTask(
-      {
-        name: job.display_id,
-        project: process.env.CLEARML_PROJECT ?? 'cervantes-compute',
-        comment: `Ventero job ${job.display_id}`,
-        tags: [job.id],
-      },
-      preflight.client
-    );
-    taskId = task.id;
-    await enqueueTask(task.id, preflight.queue.id, preflight.client);
+  if (preflight.simulation) {
+    taskId = newSimulationTaskId();
     enqueued = true;
-  } catch (e) {
+  } else {
+    try {
+      const task = await createTask(
+        {
+          name: job.display_id,
+          project: process.env.CLEARML_PROJECT ?? 'cervantes-compute',
+          comment: `Ventero job ${job.display_id}`,
+          tags: [job.id],
+        },
+        preflight.client!
+      );
+      taskId = task.id;
+      await enqueueTask(task.id, preflight.queue!.id, preflight.client!);
+      enqueued = true;
+    } catch (e) {
     if (taskId && !enqueued) {
       // Best-effort remote cleanup; never mask the original ClearML failure.
-      try { await stopTask(taskId, preflight.client); } catch { /* ignore */ }
+      try { await stopTask(taskId, preflight.client!); } catch { /* ignore */ }
     }
     await releaseReservation(job.id, preflight.worker.worker_id);
     const message = errorMessage(e);
@@ -364,7 +384,9 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
     if (isHttpError(e)) throw e;
     throw error(503, `ClearML dispatch unavailable: ${message}`);
   }
+  }
 
+  const backend = preflight.simulation ? 'simulation' : 'clearml';
   try {
     const queued = await db.transaction(async (tx) => {
       const at = new Date();
@@ -373,7 +395,7 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
         attempt_id: `att-${taskId}`,
         attempt_number: job.attempts + 1,
         state: 'QUEUED',
-        backend: 'clearml',
+        backend,
         external_id: taskId,
         started_at: at,
         worker_id: preflight.worker.worker_id,
@@ -388,13 +410,15 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
         .where(and(eq(jobs.id, job.id), eq(jobs.attempts, job.attempts)))
         .returning({ id: jobs.id });
       if (!bumped) throw error(409, `job changed concurrently (expected ${job.state})`);
-      await tx.insert(clearmlSync).values({
-        clearml_task_id: taskId,
-        job_id: job.id,
-        clearml_status: 'queued',
-        job_attempt_id: `att-${taskId}`,
-        worker_id: preflight.worker.worker_id,
-      });
+      if (!preflight.simulation) {
+        await tx.insert(clearmlSync).values({
+          clearml_task_id: taskId!,
+          job_id: job.id,
+          clearml_status: 'queued',
+          job_attempt_id: `att-${taskId}`,
+          worker_id: preflight.worker.worker_id,
+        });
+      }
       let row = job;
       if (job.state === 'APPROVED') {
         row = await transitionJobTx(tx, row, 'WAITING_FOR_RESOURCES', {
@@ -406,13 +430,14 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
         actor,
         eventType: 'job.queued',
         detail: {
-          backend: 'clearml',
+          backend,
           external_id: taskId,
           queue: preflight.worker.queue,
           worker_id: preflight.worker.worker_id,
         },
       });
     });
+    if (preflight.simulation) scheduleSimulation(queued.id);
     const fresh = await getJobOr404(queued.id);
     return {
       job: fresh,
@@ -420,13 +445,14 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
       external_id: taskId,
       worker_id: preflight.worker.worker_id,
       queue: preflight.worker.queue,
+      backend,
     };
   } catch (e) {
     await releaseReservation(job.id, preflight.worker.worker_id);
-    if (taskId && enqueued) {
+    if (!preflight.simulation && taskId && enqueued) {
       // DB failure after enqueue: compensate remote task best-effort.
-      try { await dequeueTask(taskId, preflight.client); } catch { /* ignore */ }
-      try { await stopTask(taskId, preflight.client); } catch { /* ignore */ }
+      try { await dequeueTask(taskId, preflight.client!); } catch { /* ignore */ }
+      try { await stopTask(taskId, preflight.client!); } catch { /* ignore */ }
     }
     throw e;
   }
@@ -451,7 +477,7 @@ export async function recordJobEvent(
 export async function nextDisplayId(): Promise<string> {
   const [row] = await db
     .select({
-      value: sql<number>`coalesce(max(substring(${jobs.display_id} from 4)::int), 0)`,
+      value: sql<number>`coalesce(max((substring(${jobs.display_id} from '^CL-([0-9]+)$'))::int), 0)`,
     })
     .from(jobs);
   return `CL-${String(Number(row?.value ?? 0) + 1).padStart(6, '0')}`;

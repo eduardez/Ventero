@@ -1,7 +1,7 @@
 <!-- File: src/routes/(dashboard)/queues/+page.svelte
  * Purpose: Queues & Scheduler — queue state, active reservations, last reconciliation, scheduling preview.
  * Backlinks: /api/v1/queue, /api/v1/scheduling/simulate
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { api, asArray } from '$lib/api';
@@ -13,6 +13,7 @@
   import Input from '$lib/components/ui/input.svelte';
   import Select from '$lib/components/ui/select.svelte';
   import Empty from '$lib/components/ui/empty.svelte';
+  import Stat from '$lib/components/ui/stat.svelte';
   import { toast } from '$lib/components/ui/toast.svelte';
 
   const queryClient = useQueryClient();
@@ -46,24 +47,29 @@
   }
 </script>
 
-<PageHeader title="Queues & Scheduler" description="Scheduler state, resource reservations with expiry, and deterministic dry-run scheduling preview.">
+<PageHeader title="Queues &amp; Scheduler">
+  {#snippet meta()}
+    <span>Scheduler state, reservations with expiry, deterministic dry-run preview.</span>
+  {/snippet}
   {#snippet actions()}<Button variant="outline" size="sm" onclick={reconcile}>Refresh</Button>{/snippet}
 </PageHeader>
 
 {#if queueQuery.isError}
-  <div class="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Failed to load queue: {String(queueQuery.error)}</div>
+  <div class="banner banner--danger" role="alert">Failed to load queue: {String(queueQuery.error)}</div>
 {/if}
 
 <div class="grid gap-4 sm:grid-cols-3">
-  <Card class="p-4"><div class="text-xs uppercase text-muted-foreground">Active reservations</div><div class="mt-1 text-2xl font-semibold tabular-nums">{reservations.length}</div></Card>
-  <Card class="p-4"><div class="text-xs uppercase text-muted-foreground">Queues</div><div class="mt-1 text-2xl font-semibold tabular-nums">{queues.length}</div></Card>
-  <Card class="p-4"><div class="text-xs uppercase text-muted-foreground">Last reconciliation</div><div class="mt-1 text-sm font-medium">{queueData.last_reconciled_at ?? queueData.last_reconciliation ?? '—'}</div></Card>
+  <Stat label="Active reservations" value={reservations.length} />
+  <Stat label="Queues" value={queues.length} />
+  <Stat label="Last reconciliation" value={queueData.last_reconciled_at ?? queueData.last_reconciliation ?? '—'} />
 </div>
 
-<section class="mt-6">
-  <h2 class="mb-3 text-sm font-semibold">Resource reservations</h2>
+<section>
+  <h2 class="mb-3 font-display text-sm font-semibold">Resource reservations</h2>
   {#if reservations.length === 0}
-    <Empty title="No active reservations" description="Reservations appear when the scheduler claims a worker for an approved job." />
+    <div class="surface-card">
+      <Empty title="No active reservations" description="Reservations appear when the scheduler claims a worker for an approved job." icon="queues" />
+    </div>
   {:else}
     <Table>
       <thead><tr><th>Job</th><th>Worker</th><th>Active</th><th>Expires</th><th>Created</th></tr></thead>
@@ -72,7 +78,7 @@
           <tr>
             <td class="font-mono text-xs">{reservation.job_id ?? reservation.job ?? '—'}</td>
             <td>{reservation.worker_id ?? reservation.worker ?? '—'}</td>
-            <td><Badge tone={reservation.active === false ? 'muted' : 'success'}>{reservation.active === false ? 'inactive' : 'active'}</Badge></td>
+            <td><Badge tone={reservation.active === false ? 'muted' : 'success'} dot>{reservation.active === false ? 'inactive' : 'active'}</Badge></td>
             <td class="text-xs text-muted-foreground">{reservation.expires_at ? new Date(reservation.expires_at).toLocaleString() : '—'}</td>
             <td class="text-xs text-muted-foreground">{reservation.created_at ? new Date(reservation.created_at).toLocaleString() : '—'}</td>
           </tr>
@@ -83,21 +89,21 @@
 </section>
 
 {#if queues.length > 0}
-  <section class="mt-6">
-    <h2 class="mb-3 text-sm font-semibold">Queues</h2>
+  <section>
+    <h2 class="mb-3 font-display text-sm font-semibold">Queues</h2>
     <Table>
       <thead><tr><th>Queue</th><th>Workers</th><th>Pending</th><th>State</th></tr></thead>
       <tbody>
         {#each queues as queue (queue.name ?? queue.id)}
-          <tr><td class="font-medium">{queue.name ?? queue.id ?? '—'}</td><td>{queue.workers ?? '—'}</td><td>{queue.pending_jobs ?? queue.pending ?? '—'}</td><td>{queue.state ?? '—'}</td></tr>
+          <tr><td class="font-medium">{queue.name ?? queue.id ?? '—'}</td><td>{queue.workers ?? '—'}</td><td class="tabular-nums">{queue.pending_jobs ?? queue.pending ?? '—'}</td><td>{queue.state ?? '—'}</td></tr>
         {/each}
       </tbody>
     </Table>
   </section>
 {/if}
 
-<section class="mt-6">
-  <h2 class="mb-3 text-sm font-semibold">Scheduling preview</h2>
+<section>
+  <h2 class="mb-3 font-display text-sm font-semibold">Scheduling preview</h2>
   <Card class="p-5">
     <p class="mb-4 text-sm text-muted-foreground">Same policy function as the scheduler. Produces a decision and exact rejection reason without reserving a worker.</p>
     <div class="grid gap-3 sm:grid-cols-4">
@@ -115,7 +121,7 @@
       {#if simulateMutation.isError}<span class="text-xs text-destructive">{String(simulateMutation.error)}</span>{/if}
     </div>
     {#if simulateMutation.data}
-      <pre class="mt-4 max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(simulateMutation.data, null, 2)}</pre>
+      <pre class="mt-4 max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(simulateMutation.data, null, 2)}</pre>
     {/if}
   </Card>
 </section>

@@ -1,10 +1,11 @@
 /**
  * File: tailwind.config.ts
- * Purpose: Tailwind CSS config with shadcn-style CSS-variable token classes and dark mode.
+ * Purpose: Tailwind CSS config — maps token classes (bg-background, text-primary, …) to app.css variables.
  * Backlinks: src/app.css, src/lib/components/ui/*, src/lib/components/aspa/*
- * Last: 2025-12-30
  */
 import type { Config } from 'tailwindcss';
+
+const token = (name: string) => `color-mix(in oklch, var(--${name}) calc(<alpha-value> * 100%), transparent)`;
 
 export default {
   darkMode: ['class'],
@@ -12,24 +13,54 @@ export default {
   theme: {
     extend: {
       colors: {
-        border: 'hsl(var(--border))',
-        input: 'hsl(var(--input))',
-        ring: 'hsl(var(--ring))',
-        background: 'hsl(var(--background))',
-        foreground: 'hsl(var(--foreground))',
-        primary: { DEFAULT: 'hsl(var(--primary))', foreground: 'hsl(var(--primary-foreground))' },
-        secondary: { DEFAULT: 'hsl(var(--secondary))', foreground: 'hsl(var(--secondary-foreground))' },
-        muted: { DEFAULT: 'hsl(var(--muted))', foreground: 'hsl(var(--muted-foreground))' },
-        accent: { DEFAULT: 'hsl(var(--accent))', foreground: 'hsl(var(--accent-foreground))' },
-        destructive: { DEFAULT: 'hsl(var(--destructive))', foreground: 'hsl(var(--destructive-foreground))' },
-        card: { DEFAULT: 'hsl(var(--card))', foreground: 'hsl(var(--card-foreground))' },
-        popover: { DEFAULT: 'hsl(var(--popover))', foreground: 'hsl(var(--popover-foreground))' },
-        aspa: {
-          sidebar: 'hsl(var(--aspa-sidebar))',
-          border: 'hsl(var(--aspa-border))',
+        border: token('border'),
+        input: token('input'),
+        ring: token('ring'),
+        background: token('background'),
+        foreground: token('foreground'),
+        primary: { DEFAULT: token('primary'), foreground: token('primary-foreground') },
+        secondary: { DEFAULT: token('secondary'), foreground: token('secondary-foreground') },
+        muted: { DEFAULT: token('muted'), foreground: token('muted-foreground') },
+        accent: { DEFAULT: token('accent'), foreground: token('accent-foreground') },
+        destructive: {
+          DEFAULT: token('destructive'),
+          foreground: token('destructive-foreground'),
+          soft: token('destructive-soft'),
         },
+        success: { DEFAULT: token('success'), foreground: token('success-foreground'), soft: token('success-soft') },
+        warning: { DEFAULT: token('warning'), foreground: token('warning-foreground'), soft: token('warning-soft') },
+        info: { DEFAULT: token('info'), foreground: token('info-foreground') },
+        card: { DEFAULT: token('card'), foreground: token('card-foreground') },
+        popover: { DEFAULT: token('popover'), foreground: token('popover-foreground') },
+        overlay: token('overlay'),
+        sidebar: { DEFAULT: token('sidebar'), foreground: token('sidebar-foreground'), border: token('sidebar-border') },
       },
-      borderRadius: { lg: 'var(--radius)', md: 'calc(var(--radius) - 2px)', sm: 'calc(var(--radius) - 4px)' },
+      fontFamily: {
+        sans: ['"Inter Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['"Sora Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono Variable"', 'ui-monospace', 'monospace'],
+      },
+      borderColor: {
+        DEFAULT: token('border'),
+      },
+      borderRadius: {
+        control: '0.375rem',
+        card: '0.75rem',
+        floating: '1rem',
+        modal: '1rem',
+        pill: '9999px',
+      },
+      opacity: {
+        8: '0.08',
+        12: '0.12',
+        16: '0.16',
+        68: '0.68',
+        92: '0.92',
+      },
+      transitionTimingFunction: {
+        enter: 'cubic-bezier(0, 0, 0.2, 1)',
+        exit: 'cubic-bezier(0.4, 0, 1, 1)',
+      },
     },
   },
   plugins: [],

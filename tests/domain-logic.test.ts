@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canPlace,
   canTransition,
+  canTransitionWorker,
   ROLE_CAPABILITIES,
   type TrustProfile,
 } from '$lib/schemas/domain';
@@ -25,6 +26,21 @@ describe('job state machine', () => {
     expect(canTransition('RUNNING', 'CANCELLING')).toBe(true);
     expect(canTransition('CANCELLING', 'CANCELLED')).toBe(true);
     expect(canTransition('REJECTED', 'APPROVED')).toBe(false);
+  });
+});
+
+describe('worker state machine', () => {
+  it('enrolls through approval and never jumps straight to AVAILABLE', () => {
+    expect(canTransitionWorker('PENDING_ENROLL', 'PENDING_APPROVAL')).toBe(true);
+    expect(canTransitionWorker('PENDING_ENROLL', 'AVAILABLE')).toBe(false);
+    expect(canTransitionWorker('PENDING_APPROVAL', 'AVAILABLE')).toBe(true);
+    expect(canTransitionWorker('OFFLINE', 'AVAILABLE')).toBe(true);
+  });
+
+  it('keeps UNCERTAIN as its own state, never a silent AVAILABLE', () => {
+    expect(canTransitionWorker('BUSY', 'UNCERTAIN')).toBe(true);
+    expect(canTransitionWorker('UNCERTAIN', 'BUSY')).toBe(false);
+    expect(canTransitionWorker('UNCERTAIN', 'AVAILABLE')).toBe(true);
   });
 });
 
@@ -119,8 +135,35 @@ describe('RBAC capability matrix', () => {
     expect(ROLE_CAPABILITIES.reviewer).not.toContain('users:manage');
     expect(ROLE_CAPABILITIES.reviewer).toContain('jobs:approve');
   });
+  it('only admin holds jobs:launch:admin (experimental launch is admin-only)', () => {
+    expect(ROLE_CAPABILITIES.admin).toContain('jobs:launch:admin');
+    expect(ROLE_CAPABILITIES.reviewer).not.toContain('jobs:launch:admin');
+    expect(ROLE_CAPABILITIES.researcher).not.toContain('jobs:launch:admin');
+    expect(ROLE_CAPABILITIES.outsider).not.toContain('jobs:launch:admin');
+  });
   it('researcher creates and reads own but not any', () => {
     expect(ROLE_CAPABILITIES.researcher).toContain('jobs:create');
     expect(ROLE_CAPABILITIES.researcher).not.toContain('jobs:read:any');
+  });
+});
+
+describe('dev auto-admin gate', () => {
+  it('enables auto-admin only when Discord credentials are absent', async () => {
+    const { devAdminEnabled } = await import('$lib/server/auth/dev-admin');
+    const keys = ['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_GUILD_ID'] as const;
+    const saved = keys.map((k) => process.env[k]);
+    try {
+      for (const k of keys) delete process.env[k];
+      expect(devAdminEnabled()).toBe(true);
+      process.env.DISCORD_CLIENT_ID = 'id';
+      process.env.DISCORD_CLIENT_SECRET = 'secret';
+      process.env.DISCORD_GUILD_ID = 'guild';
+      expect(devAdminEnabled()).toBe(false);
+    } finally {
+      keys.forEach((k, i) => {
+        if (saved[i] === undefined) delete process.env[k];
+        else process.env[k] = saved[i];
+      });
+    }
   });
 });

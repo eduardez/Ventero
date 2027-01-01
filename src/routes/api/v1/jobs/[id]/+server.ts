@@ -11,8 +11,9 @@ import type { RequestHandler } from './$types';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '$lib/server/db';
-import { jobAttempts, jobEvents, resourceReservations } from '$lib/db/schema';
-import type { JobState } from '$lib/schemas/domain';
+import { jobAttempts, jobEvents } from '$lib/db/schema';
+import { canTransition, type JobState } from '$lib/schemas/domain';
+import { releaseJobResources } from '$lib/server/simulation';
 import { assertNotSuspended } from '$lib/server/auth';
 import {
   assertDispatchable,
@@ -109,12 +110,16 @@ export const PATCH: RequestHandler = async (event) => {
     const session = requireAnyOrOwn(event, 'jobs:cancel:any', 'jobs:cancel:own', job.owner_discord_user_id);
     await assertNotSuspended(session.userId);
     const current = job.state as JobState;
-    const to: JobState = ['RUNNING', 'STARTING', 'QUEUED'].includes(current) ? 'CANCELLING' : 'CANCELLED';
-    const updated = await transitionJob(job, to, { actor: session.userId, eventType: 'job.cancel' });
-    await db
-      .update(resourceReservations)
-      .set({ active: false, updated_at: new Date() })
-      .where(eq(resourceReservations.job_id, job.id));
+    let updated = job;
+    if (['RUNNING', 'STARTING', 'QUEUED'].includes(current) && canTransition(current, 'CANCELLING')) {
+      updated = await transitionJob(job, 'CANCELLING', { actor: session.userId, eventType: 'job.cancel' });
+    } else {
+      updated = await transitionJob(job, 'CANCELLED', { actor: session.userId, eventType: 'job.cancel' });
+    }
+    await releaseJobResources(job.id, 'cancelled');
+    if (updated.state === 'CANCELLING') {
+      updated = await transitionJob(updated, 'CANCELLED', { actor: session.userId, eventType: 'job.cancelled' });
+    }
     return json({ job: jobView(updated), state: updated.state });
   }
 

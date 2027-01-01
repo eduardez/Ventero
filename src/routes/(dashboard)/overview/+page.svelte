@@ -1,16 +1,16 @@
 <!-- File: src/routes/(dashboard)/overview/+page.svelte
  * Purpose: Operational overview — pool/worker/job summaries, error categories and queue snapshot.
  * Backlinks: /api/v1/workers, /api/v1/jobs, /api/v1/queue, /api/v1/overview
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import { api, asArray } from '$lib/api';
   import PageHeader from '$lib/components/aspa/page-header.svelte';
   import Stat from '$lib/components/ui/stat.svelte';
   import Badge from '$lib/components/ui/badge.svelte';
+  import Button from '$lib/components/ui/button.svelte';
   import Empty from '$lib/components/ui/empty.svelte';
   import StatusPill from '$lib/components/ui/status-pill.svelte';
-  import Icon from '$lib/components/ui/icon.svelte';
 
   const workersQuery = createQuery(() => ({
     queryKey: ['workers'],
@@ -53,39 +53,44 @@
   const error = $derived(workersQuery.error || jobsQuery.error || queueQuery.error);
 </script>
 
-<PageHeader title="Overview" description="Live operational snapshot from PostgreSQL-backed state; no fabricated metrics." />
+<PageHeader title="Overview">
+  {#snippet meta()}
+    <span>Live PostgreSQL-backed snapshot</span>
+    <span>{workers.length} workers · {jobs.length} jobs · {reservations.length} reservations</span>
+  {/snippet}
+</PageHeader>
 
 {#if error}
-  <div class="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Failed to load overview: {String(error)}</div>
+  <div class="banner banner--danger" role="alert">Failed to load overview: {String(error)}</div>
 {/if}
 
 {#if loading}
   <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
     {#each Array(4) as _}
-      <div class="h-24 animate-pulse rounded-lg border bg-muted/50"></div>
+      <div class="surface-card h-24 animate-pulse"></div>
     {/each}
   </div>
 {:else}
   <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
     <Stat label="Workers available" value={availableWorkers} hint={`${workers.length} total tracked`} />
     <Stat label="Active jobs" value={activeJobs} hint={`${jobs.length} total jobs`} />
-    <Stat label="Failed / timed out" value={failedJobs} hint="requires operator attention" />
+    <Stat label="Failed / timed out" value={failedJobs} hint="requires operator attention" tone={failedJobs > 0 ? 'danger' : 'default'} />
     <Stat label="Pool VRAM" value={`${totalVram} GB`} hint={`${reservations.length} active reservations`} />
   </div>
 
-  <div class="mt-6 grid gap-6 lg:grid-cols-2">
-    <section class="rounded-lg border bg-card p-4">
-      <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-sm font-semibold">Worker states</h2>
+  <div class="grid gap-6 lg:grid-cols-2">
+    <section class="surface-card p-4">
+      <div class="mb-2 flex items-center justify-between">
+        <h2 class="font-display text-sm font-semibold">Worker states</h2>
         <Badge tone="muted">{workers.length} workers</Badge>
       </div>
       {#if workers.length === 0}
-        <Empty title="No workers registered" description="Workers appear after discovery or seeded inventory." />
+        <Empty title="No workers registered" description="Workers appear after discovery or seeded inventory." icon="workers" />
       {:else}
-        <ul class="space-y-2">
+        <ul class="list-reset">
           {#each workers.slice(0, 8) as worker (worker.id ?? worker.worker_id ?? worker.name)}
-            <li class="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-              <span class="font-medium">{worker.name ?? worker.id ?? worker.worker_id ?? 'worker'}</span>
+            <li class="list-row justify-between">
+              <span class="text-sm font-medium">{worker.name ?? worker.id ?? worker.worker_id ?? 'worker'}</span>
               <span class="flex items-center gap-2 text-xs text-muted-foreground">
                 {worker.gpu_type ?? worker.gpu ?? ''}
                 <StatusPill state={String(worker.state ?? worker.status ?? 'UNKNOWN')} />
@@ -96,40 +101,40 @@
       {/if}
     </section>
 
-    <section class="rounded-lg border bg-card p-4">
-      <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-sm font-semibold">Error categories</h2>
+    <section class="surface-card p-4">
+      <div class="mb-2 flex items-center justify-between">
+        <h2 class="font-display text-sm font-semibold">Error categories</h2>
         <Badge tone="muted">{errorCategories.reduce((sum, [, n]) => sum + n, 0)} events</Badge>
       </div>
       {#if errorCategories.length === 0}
-        <Empty title="No failed jobs" description="Failure categories will appear here as jobs terminate abnormally." />
+        <Empty title="No failed jobs" description="Failure categories will appear here as jobs terminate abnormally." icon="audit" />
       {:else}
-        <ul class="space-y-2">
+        <ul class="list-reset">
           {#each errorCategories as [state, count] (state)}
-            <li class="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
+            <li class="list-row justify-between">
               <StatusPill {state} />
-              <span class="tabular-nums font-medium">{count}</span>
+              <span class="font-mono text-xs font-medium tabular-nums">{count}</span>
             </li>
           {/each}
         </ul>
       {/if}
     </section>
 
-    <section class="rounded-lg border bg-card p-4 lg:col-span-2">
-      <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-sm font-semibold">Recent jobs</h2>
-        <a class="text-xs text-primary hover:underline" href="/jobs">View all jobs →</a>
+    <section class="surface-card p-4 lg:col-span-2">
+      <div class="mb-2 flex items-center justify-between">
+        <h2 class="font-display text-sm font-semibold">Recent jobs</h2>
+        <Button variant="link" size="sm" href="/jobs">View all jobs</Button>
       </div>
       {#if jobs.length === 0}
-        <Empty title="No jobs yet" description="Create a job from the Jobs page to begin validation and review.">
-          {#snippet action()}<a class="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href="/jobs/new">Create job</a>{/snippet}
+        <Empty title="No jobs yet" description="Create a job from the Jobs page to begin validation and review." icon="jobs">
+          {#snippet action()}<Button size="sm" href="/jobs/new">Create job</Button>{/snippet}
         </Empty>
       {:else}
-        <ul class="divide-y">
+        <ul class="list-reset">
           {#each jobs.slice(0, 8) as job (job.id ?? job.display_id ?? job.job_id)}
-            <li class="flex items-center justify-between gap-3 py-2 text-sm">
+            <li class="list-row justify-between gap-3">
               <span class="font-mono text-xs">{job.display_id ?? job.id ?? job.job_id}</span>
-              <span class="truncate text-muted-foreground">{job.repo ?? job.image ?? ''}</span>
+              <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{job.repo ?? job.image ?? ''}</span>
               <StatusPill state={String(job.state ?? 'UNKNOWN')} />
             </li>
           {/each}

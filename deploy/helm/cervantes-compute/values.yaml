@@ -40,6 +40,9 @@ env:
   HOST: "0.0.0.0"
   DISCORD_OAUTH_REDIRECT_URI: "https://compute.cervanteslabs.org/api/v1/auth/callback"
   CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8000"
+  # Simulation is development-only; production refuses SIMULATION_MODE=true.
+  SIMULATION_MODE: "false"
+  VENTERO_DISABLE_SCHEDULER: "0"
 
 secrets:
   existingSecret: cervantes-compute-secrets
@@ -116,3 +119,17 @@ networkPolicy:
       ports:
         - protocol: TCP
           port: 8000
+
+# Node API host split (nodes.<domain>). Manifests only — never applied here.
+nodes:
+  # Dedicated hostname used by Maritornes agents (mTLS terminated at Cloudflare).
+  host: ""
+  # Ingress class used by ADAM K3s (Traefik by default).
+  ingressClassName: ""
+  tlsSecretName: ""
+  # CA material for node certificate issuance (supplied via external secret).
+  caExistingSecret: cervantes-compute-node-ca
+  caKeyField: ca.key
+  caCertField: ca.crt
+  # WAF annotation reference: require verified client certificate (cf.tls_client_auth.cert_verified).
+  cloudflareMtls: true

@@ -1,0 +1,54 @@
+# File: deploy/helm/cervantes-compute/templates/nodes-ingress.yaml
+# Purpose: Dedicated Ingress for the Maritornes node host (nodes.<domain>),
+#          routed to the same app Service. mTLS is terminated at Cloudflare
+#          with the internal node CA; Ventero re-validates certificate
+#          fingerprint + revocation on every request (defense in depth).
+#          Delivered as a manifest for review — do NOT apply without approval.
+# Backlinks: docs/runbooks/node-mtls.md, src/lib/server/nodes/auth.ts
+# Last: 2025-12-31
+{{- if .Values.nodes.host }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "cervantes-compute.fullname" . }}-nodes
+  labels:
+    {{- include "cervantes-compute.labels" . | nindent 4 }}
+  annotations:
+    # Cloudflare WAF rule (configured in dashboard): require verified client
+    # certificate on this host: cf.tls_client_auth.cert_verified eq true.
+    # Keep a server-side allowlist in Ventero regardless (fingerprint + revoke).
+    nginx.ingress.kubernetes.io/ssl-passthrough: "false"
+spec:
+  {{- if .Values.nodes.ingressClassName }}
+  ingressClassName: {{ .Values.nodes.ingressClassName }}
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ .Values.nodes.host }}
+      secretName: {{ .Values.nodes.tlsSecretName | default (printf "%s-tls" (include "cervantes-compute.fullname" .)) }}
+  rules:
+    - host: {{ .Values.nodes.host }}
+      http:
+        paths:
+          - path: /api/v1/enroll
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cervantes-compute.fullname" . }}
+                port:
+                  number: {{ .Values.service.port }}
+          - path: /api/v1/node
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cervantes-compute.fullname" . }}
+                port:
+                  number: {{ .Values.service.port }}
+          - path: /api/v1/attempts
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cervantes-compute.fullname" . }}
+                port:
+                  number: {{ .Values.service.port }}
+{{- end }}

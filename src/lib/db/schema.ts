@@ -15,6 +15,7 @@ import {
   jsonb,
   boolean,
   numeric,
+  index,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
@@ -43,6 +44,11 @@ export const workers = pgTable('workers', {
   clearml_id: text('clearml_id'),
   is_trusted_smoke: boolean('is_trusted_smoke').notNull().default(false),
   state: text('state').notNull(),
+  owner_discord_user_id: text('owner_discord_user_id'),
+  enrolled_at: timestamp('enrolled_at', { withTimezone: true }),
+  policy: jsonb('policy').notNull().default({}),
+  last_heartbeat_at: timestamp('last_heartbeat_at', { withTimezone: true }),
+  local_state: text('local_state'),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -67,6 +73,8 @@ export const jobs = pgTable('jobs', {
   attempts: integer('attempts').notNull().default(0),
   max_attempts: integer('max_attempts').notNull().default(3),
   assigned_worker_id: text('assigned_worker_id'),
+  idempotency_key: text('idempotency_key').unique(),
+  origin: text('origin').notNull().default('ADMIN_WEB'),
   resources: jsonb('resources').notNull().default({}),
   vram_gb_required: integer('vram_gb_required').notNull().default(0),
   needs_bf16: boolean('needs_bf16').notNull().default(false),
@@ -76,23 +84,38 @@ export const jobs = pgTable('jobs', {
   expires_at_exceeded: boolean('expires_at_exceeded').notNull().default(false),
 });
 
-// Job attempts — tracking retries and state changes
-export const jobAttempts = pgTable('job_attempts', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  job_id: text('job_id').notNull(),
-  attempt_id: text('attempt_id').notNull(),
-  attempt_number: integer('attempt_number').notNull().default(1),
-  state: text('state').notNull(),
-  backend: text('backend'),
-  external_id: text('external_id'),
-  outcome: text('outcome'),
-  started_at: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
-  ended_at: timestamp('ended_at', { withTimezone: true }),
-  error: text('error'),
-  worker_id: text('worker_id'),
-  resource_reservation_id: text('resource_reservation_id'),
-  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+// Job attempts — tracking retries and state changes.
+// Complements resource_reservations_active_worker_unique: at most one open
+// attempt per job and per worker.
+export const jobAttempts = pgTable(
+  'job_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    job_id: text('job_id').notNull(),
+    attempt_id: text('attempt_id').notNull(),
+    attempt_number: integer('attempt_number').notNull().default(1),
+    generation: integer('generation').notNull().default(1),
+    state: text('state').notNull(),
+    backend: text('backend'),
+    external_id: text('external_id'),
+    outcome: text('outcome'),
+    lease_expires_at: timestamp('lease_expires_at', { withTimezone: true }),
+    started_at: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    ended_at: timestamp('ended_at', { withTimezone: true }),
+    error: text('error'),
+    worker_id: text('worker_id'),
+    resource_reservation_id: text('resource_reservation_id'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('job_attempts_open_job_unique')
+      .on(table.job_id)
+      .where(sql`${table.state} != 'FINISHED'`),
+    uniqueIndex('job_attempts_open_worker_unique')
+      .on(table.worker_id)
+      .where(sql`${table.state} != 'FINISHED'`),
+  ],
+);
 
 // Job events — audit trail of state changes
 export const jobEvents = pgTable('job_events', {
@@ -197,3 +220,77 @@ export const clearmlSync = pgTable('clearml_sync', {
   job_attempt_id: text('job_attempt_id'),
   worker_id: text('worker_id'),
 });
+
+// Node credentials — certificates issued by the internal CA (mTLS identity).
+// Revocation is checked by Ventero on every request (revoked_at), independent
+// of Cloudflare.
+export const nodeCredentials = pgTable('node_credentials', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  worker_id: uuid('worker_id').notNull(),
+  cert_fingerprint: text('cert_fingerprint').notNull().unique(),
+  cert_pem: text('cert_pem').notNull(),
+  expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revoked_at: timestamp('revoked_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Enrollment sessions — single-use code, 10 minute lifetime.
+export const enrollSessions = pgTable('enroll_sessions', {
+  code: text('code').primaryKey(),
+  key_fingerprint: text('key_fingerprint').notNull(),
+  hostname: text('hostname').notNull(),
+  gpu_count: integer('gpu_count').notNull().default(0),
+  expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumed_at: timestamp('consumed_at', { withTimezone: true }),
+  approved_at: timestamp('approved_at', { withTimezone: true }),
+  approved_by: text('approved_by'),
+  worker_id: uuid('worker_id'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Approved job templates with typed params schema and pinned image digest.
+export const templateVersions = pgTable(
+  'template_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    version: text('version').notNull(),
+    params_schema: jsonb('params_schema').notNull().default({}),
+    image: text('image').notNull(),
+    image_digest: text('image_digest').notNull(),
+    approved_by: text('approved_by'),
+    approved_at: timestamp('approved_at', { withTimezone: true }),
+  },
+  (table) => [uniqueIndex('template_versions_name_version_unique').on(table.name, table.version)],
+);
+
+// Metric events — telemetry streamed by attempts; deduplicated per (attempt, stream, seq).
+export const metricEvents = pgTable(
+  'metric_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    attempt_id: uuid('attempt_id').notNull(),
+    stream: text('stream').notNull(),
+    seq: integer('seq').notNull(),
+    step: integer('step'),
+    metric: text('metric').notNull(),
+    split: text('split'),
+    value: numeric('value').notNull(),
+    received_at: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('metric_events_attempt_stream_seq_unique').on(table.attempt_id, table.stream, table.seq)],
+);
+
+// Outbox — rows written in the same transaction as metric_events; drained by pg-boss.
+export const outbox = pgTable(
+  'outbox',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    attempt_id: uuid('attempt_id').notNull(),
+    type: text('type').notNull(),
+    payload: jsonb('payload').notNull().default({}),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    processed_at: timestamp('processed_at', { withTimezone: true }),
+  },
+  (table) => [index('outbox_unprocessed_idx').on(table.processed_at).where(sql`${table.processed_at} is null`)],
+);

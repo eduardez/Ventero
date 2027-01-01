@@ -1,7 +1,7 @@
 <!-- File: src/lib/components/ui/icon.svelte
  * Purpose: Minimal inline SVG icon set for the dashboard navigation and actions.
- * Backlinks: sidebar, pages, empty states
- * Last: 2025-12-30 -->
+ * Backlinks: sidebar, mobile-nav, pages, empty states
+ -->
 <script lang="ts">
   let { name = 'dot', class: className = 'h-4 w-4' }: { name?: string; class?: string } = $props();
   const paths: Record<string, string> = {
@@ -16,6 +16,12 @@
     playground: 'm4 17 6-6-6-6M12 19h8',
     sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0-15v2m0 18v-2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M2 12h2m16 0h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
     moon: 'M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z',
+    monitor: 'M3 4h18v12H3V4Zm6 16h6m-3-4v4',
+    home: 'M3 11 12 3l9 8v10h-6v-6H9v6H3V11Z',
+    chevron: 'm9 6 6 6-6 6',
+    pin: 'M12 17v5M7 4h10l-1 7 3 3H5l3-3-1-7Z',
+    menu: 'M4 7h16M4 12h16M4 17h16',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
     play: 'm6 3 14 9-14 9V3Z',
     refresh: 'M21 12a9 9 0 0 1-15 6.7L3 16m0 0v5m0-5h5M3 12a9 9 0 0 1 15-6.7L21 8m0 0V3m0 5h-5',
     plus: 'M12 5v14M5 12h14',

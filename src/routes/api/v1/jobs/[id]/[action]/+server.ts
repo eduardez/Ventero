@@ -8,6 +8,8 @@
  */
 
 import { error, json } from '@sveltejs/kit';
+import { canTransition } from '$lib/schemas/domain';
+import { releaseJobResources } from '$lib/server/simulation';
 import type { RequestHandler } from './$types';
 import { and, eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
@@ -36,15 +38,18 @@ type Action = (typeof ACTIONS)[number];
 
 async function cancelJob(job: JobRow, actor: string) {
   const current = job.state as JobState;
-  const to: JobState = ['RUNNING', 'STARTING', 'QUEUED'].includes(current)
-    ? 'CANCELLING'
-    : 'CANCELLED';
-  const updated = await transitionJob(job, to, { actor, eventType: 'job.cancel' });
-  await db
-    .update(resourceReservations)
-    .set({ active: false, updated_at: new Date() })
-    .where(and(eq(resourceReservations.job_id, job.id), eq(resourceReservations.active, true)));
-  if (to === 'CANCELLING') {
+  let updated = job;
+  if (['RUNNING', 'STARTING', 'QUEUED'].includes(current)) {
+    if (canTransition(current, 'CANCELLING')) {
+      updated = await transitionJob(job, 'CANCELLING', { actor, eventType: 'job.cancel' });
+    } else {
+      updated = await transitionJob(job, 'CANCELLED', { actor, eventType: 'job.cancel' });
+    }
+  } else {
+    updated = await transitionJob(job, 'CANCELLED', { actor, eventType: 'job.cancel' });
+  }
+  await releaseJobResources(job.id, 'cancelled');
+  if (updated.state === 'CANCELLING') {
     return transitionJob(updated, 'CANCELLED', { actor, eventType: 'job.cancelled' });
   }
   return updated;
@@ -90,8 +95,14 @@ export const POST: RequestHandler = async (event) => {
       job.owner_discord_user_id
     );
     await assertNotSuspended(session.userId);
-    const validated = await advanceValidation(job, session.userId);
-    return json({ job: jobView(validated), state: validated.state });
+    if (job.state === 'VALIDATING') {
+      const validated = await advanceValidation(job, session.userId);
+      return json({ job: jobView(validated), state: validated.state });
+    }
+    if (job.state === 'PENDING_REVIEW') {
+      return json({ job: jobView(job), state: job.state });
+    }
+    throw error(409, `cannot validate job in state ${job.state}`);
   }
 
   if (action === 'approve') {

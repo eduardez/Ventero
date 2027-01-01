@@ -131,11 +131,20 @@ export interface ParsedManifest {
 
 /** Parse + validate a manifest object (already JSON-decoded). Throws on contract violation. */
 export function parseManifest(input: unknown): ParsedManifest {
-  const raw = JSON.stringify(input ?? null);
+  // Jobs admitted through the admin path persist an internal idempotency hash
+  // alongside the manifest; strip it before strict contract validation.
+  const normalized =
+    input && typeof input === 'object' && !Array.isArray(input)
+      ? (() => {
+          const { admission_hash: _internal, ...rest } = input as Record<string, unknown>;
+          return rest;
+        })()
+      : input;
+  const raw = JSON.stringify(normalized ?? null);
   if (raw.length > MANIFEST_MAX_BYTES) {
     throw new Error(`manifest exceeds ${MANIFEST_MAX_BYTES} bytes`);
   }
-  const manifest = manifestSchema.parse(input);
+  const manifest = manifestSchema.parse(normalized);
   const runtime = RUNTIME_CATALOG[manifest.image];
   const issues: string[] = [];
   if (!runtime) issues.push(`unknown image alias: ${manifest.image}`);

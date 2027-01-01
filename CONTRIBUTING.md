@@ -1,18 +1,30 @@
-# Contribuir a Ventero
+# Contributing to Ventero
 
-Lee primero `AGENTS.md` y `README.md`.
+Read `AGENTS.md` and `README.md` first.
 
-## Flujo
+## Workflow
 
-1. Rama descriptiva desde `main`.
-2. `cd backend && uv run ruff check && uv run mypy && uv run pytest`.
-3. `bun run check && bun run test && bun run test:e2e`.
-4. Si cambiaste la API: regenera el contrato
-   (`make export-openapi`) y el cliente TS (`scripts/gen-api-client.sh`).
-5. Si cambiaste el esquema de datos: migración Alembic up **y** down.
-6. PR describiendo qué y por qué; sin efectos externos (ver `AGENTS.md`).
+1. Create a descriptive branch from `main`.
+2. Run `bun run check && bun run lint:types && bun run test && bun run build`.
+3. If you changed the API, update `contracts/openapi/openapi.json` and
+   `contracts/schemas/cervantes-manifest-v1.json` in the same change.
+4. If you changed the data schema, run `make db:generate` and add the migration
+   under `drizzle/` (never edit snapshots by hand).
+5. Open a PR explaining what changed and why; no external effects (see
+   `AGENTS.md`).
 
-## Reglas de protected files
+## Conventions
 
-`contracts/openapi/openapi.json` y `frontend/src/lib/api/schema.d.ts` se
-generan: nunca editar a mano.
+- Every job mutation goes through `transitionJob`/`canTransition`
+  (`src/lib/schemas/domain.ts`).
+- Code, comments, error messages, UI, skills, and documentation outside
+  `docs/` are English; documentation under `docs/` is Spanish.
+- Tests use no external network: real ClearML/Discord/GitHub are blocked.
+  Simulation (`SIMULATION_MODE`) is for development only.
+- No commit/push without explicit authorization from the owner.
+
+## Contracts
+
+`contracts/openapi/openapi.json` and
+`contracts/schemas/cervantes-manifest-v1.json` are versioned MVP contracts;
+keep them synchronized with the routes and manifest.

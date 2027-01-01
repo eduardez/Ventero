@@ -1,7 +1,7 @@
 <!-- File: src/routes/(dashboard)/workers/+page.svelte
  * Purpose: GPU Pool & Workers — filters, table, detail tabs and lifecycle actions.
  * Backlinks: /api/v1/workers, /api/v1/workers/[id]/*
- * Last: 2025-12-30 -->
+ -->
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { api, asArray } from '$lib/api';
@@ -58,28 +58,32 @@
   const states = $derived(['all', ...new Set(workers.map((w) => String(w.state ?? w.status ?? 'UNKNOWN')))]);
 </script>
 
-<PageHeader title="GPU Pool & Workers" description="Hardware inventory, trust profile and lifecycle controls. Policy changes are Gateway-side; host actions stay explicit.">
+<PageHeader title="GPU Pool & Workers">
+  {#snippet meta()}
+    <span>Policy changes are Gateway-side; host actions stay explicit.</span>
+    <span>{filtered.length} / {workers.length} workers</span>
+  {/snippet}
   {#snippet actions()}
     <Button variant="outline" size="sm" onclick={() => workersQuery.refetch()}>Refresh</Button>
   {/snippet}
 </PageHeader>
 
-<div class="mb-4 grid gap-3 sm:grid-cols-3">
+<div class="grid gap-3 sm:grid-cols-3">
   <Input label="Search" placeholder="Name, ID or GPU…" bind:value={search} />
   <Select label="State" bind:value={stateFilter} options={states.map((s) => ({ value: s, label: s }))} />
-  <div class="flex items-end gap-2">
+  <div class="flex items-end pb-1">
     <Badge tone="muted">{filtered.length} / {workers.length} workers</Badge>
   </div>
 </div>
 
 {#if workersQuery.isError}
-  <div class="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Failed to load workers: {String(workersQuery.error)}</div>
+  <div class="banner banner--danger" role="alert">Failed to load workers: {String(workersQuery.error)}</div>
 {/if}
 
 {#if workersQuery.isPending}
-  <div class="h-40 animate-pulse rounded-lg border bg-muted/40"></div>
+  <div class="surface-card h-40 animate-pulse"></div>
 {:else if filtered.length === 0}
-  <Empty title="No workers found" description="Adjust filters or wait for worker discovery." />
+  <Empty title="No workers found" description="Adjust filters or wait for worker discovery." icon="workers" />
 {:else}
   <Table>
     <thead>
@@ -90,9 +94,9 @@
         <tr>
           <td class="font-medium">{worker.name ?? workerId(worker)}</td>
           <td>{worker.gpu_type ?? worker.gpu ?? '—'}</td>
-          <td>{worker.gpu_memory_gb ?? worker.vram_gb ?? '—'} GB</td>
+          <td class="tabular-nums">{worker.gpu_memory_gb ?? worker.vram_gb ?? '—'} GB</td>
           <td><StatusPill state={String(worker.state ?? worker.status ?? 'UNKNOWN')} /></td>
-          <td>{worker.trust_profile ?? (worker.is_trusted_smoke ? 'TRUSTED_SMOKE' : '—')}</td>
+          <td class="font-mono text-xs">{worker.trust_profile ?? (worker.is_trusted_smoke ? 'TRUSTED_SMOKE' : '—')}</td>
           <td class="max-w-56 truncate text-xs text-muted-foreground">{(worker.capabilities ?? worker.capability ?? []).join?.(', ') ?? '—'}</td>
           <td class="text-right"><Button variant="ghost" size="sm" onclick={() => { selected = worker; activeTab = 'overview'; }}>Inspect</Button></td>
         </tr>
@@ -111,30 +115,30 @@
     ]}>
       {#snippet children(tab)}
         {#if tab === 'overview'}
-          <div class="space-y-2">
-            <div class="flex justify-between"><span class="text-muted-foreground">State</span><StatusPill state={String(selected!.state ?? selected!.status ?? 'UNKNOWN')} /></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">Trust profile</span><span>{selected!.trust_profile ?? '—'}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">Queue</span><span>{selected!.queue ?? selected!.queue_name ?? '—'}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">Current job</span><span>{selected!.current_job_id ?? '—'}</span></div>
-          </div>
+          <dl class="space-y-2 text-sm">
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">State</dt><dd><StatusPill state={String(selected!.state ?? selected!.status ?? 'UNKNOWN')} /></dd></div>
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">Trust profile</dt><dd class="font-mono text-xs">{selected!.trust_profile ?? '—'}</dd></div>
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">Queue</dt><dd>{selected!.queue ?? selected!.queue_name ?? '—'}</dd></div>
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">Current job</dt><dd class="font-mono text-xs">{selected!.current_job_id ?? '—'}</dd></div>
+          </dl>
         {:else if tab === 'hardware'}
-          <div class="space-y-2">
-            <div class="flex justify-between"><span class="text-muted-foreground">GPU</span><span>{selected!.gpu_type ?? selected!.gpu ?? '—'}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">VRAM</span><span>{selected!.gpu_memory_gb ?? selected!.vram_gb ?? '—'} GB</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">BF16</span><span>{selected!.capabilities?.includes?.('bf16') ?? selected!.bf16 ? 'Yes' : 'No'}</span></div>
-          </div>
+          <dl class="space-y-2 text-sm">
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">GPU</dt><dd>{selected!.gpu_type ?? selected!.gpu ?? '—'}</dd></div>
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">VRAM</dt><dd class="tabular-nums">{selected!.gpu_memory_gb ?? selected!.vram_gb ?? '—'} GB</dd></div>
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">BF16</dt><dd>{selected!.capabilities?.includes?.('bf16') ?? selected!.bf16 ? 'Yes' : 'No'}</dd></div>
+          </dl>
         {:else if tab === 'security'}
-          <div class="space-y-2">
-            <div class="flex justify-between"><span class="text-muted-foreground">Trusted smoke</span><span>{selected!.is_trusted_smoke ? 'Yes' : 'No'}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">Quarantined</span><span>{selected!.state === 'QUARANTINED' ? 'Yes' : 'No'}</span></div>
-            <p class="pt-2 text-xs text-muted-foreground">Worker without required isolation controls never receives incompatible trust profiles.</p>
-          </div>
+          <dl class="space-y-2 text-sm">
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">Trusted smoke</dt><dd>{selected!.is_trusted_smoke ? 'Yes' : 'No'}</dd></div>
+            <div class="flex items-center justify-between"><dt class="text-muted-foreground">Quarantined</dt><dd>{selected!.state === 'QUARANTINED' ? 'Yes' : 'No'}</dd></div>
+          </dl>
+          <p class="mt-3 text-xs text-muted-foreground">Worker without required isolation controls never receives incompatible trust profiles.</p>
         {:else}
-          <pre class="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs">{JSON.stringify(selected!.events ?? selected!.recent_events ?? [], null, 2)}</pre>
+          <pre class="max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(selected!.events ?? selected!.recent_events ?? [], null, 2)}</pre>
         {/if}
       {/snippet}
     </Tabs>
-    <div class="mt-4 flex flex-wrap gap-2 border-t pt-4">
+    <div class="mt-4 flex flex-wrap gap-2 border-t border-border/60 pt-4">
       <Button size="sm" variant="outline" onclick={() => (confirmAction = 'pause')}>Pause</Button>
       <Button size="sm" variant="outline" onclick={() => (confirmAction = 'resume')}>Resume</Button>
       <Button size="sm" variant="outline" onclick={() => (confirmAction = 'drain')}>Drain</Button>

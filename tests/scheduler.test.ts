@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { selectWorker, type SchedulingRequest } from '$lib/server/scheduler/policy';
 import { normalizeWorker } from '$lib/server/workers/capabilities';
 import { filterWorkers } from '$lib/server/workers/inventory';
+import { clearmlTransitionPath, mapClearMlTaskStatus } from '$lib/server/clearml/tasks';
 
 function make(patch: Record<string, unknown>) {
   return normalizeWorker({
@@ -123,6 +124,21 @@ describe('selectWorker', () => {
 });
 
 describe('worker normalization + filters', () => {
+  it('maps ClearML task statuses to safe local transitions', () => {
+    expect(mapClearMlTaskStatus('in_progress')).toEqual({ target: 'RUNNING', attemptState: 'RUNNING' });
+    expect(mapClearMlTaskStatus('completed')).toEqual({ target: 'COMPLETED', attemptState: 'FINISHED', outcome: 'FINISHED' });
+    expect(mapClearMlTaskStatus('failed')).toEqual({ target: 'FAILED', attemptState: 'FINISHED', outcome: 'FAILED' });
+    expect(mapClearMlTaskStatus('stopped')).toMatchObject({ target: 'FAILED' });
+    expect(mapClearMlTaskStatus('queued')).toEqual({ target: null });
+    expect(mapClearMlTaskStatus('unknown')).toEqual({ target: null });
+  });
+  it('plans legal local transition paths from ClearML states', () => {
+    expect(clearmlTransitionPath('QUEUED', 'RUNNING')).toEqual(['STARTING', 'RUNNING']);
+    expect(clearmlTransitionPath('RUNNING', 'COMPLETED')).toEqual(['COMPLETED']);
+    expect(clearmlTransitionPath('QUEUED', 'FAILED')).toEqual(['STARTING', 'FAILED']);
+    expect(clearmlTransitionPath('CANCELLING', 'COMPLETED')).toBeNull();
+  });
+
   it('derives BF16, trust, queue, security checks', () => {
     const w = normalizeWorker({
       discord_role_id: 'role-1',

@@ -15,6 +15,13 @@
       "when": 1798671748293,
       "tag": "0001_wise_lady_deathstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798676621925,
+      "tag": "0002_maritornes_nodes",
+      "breakpoints": true
     }
   ]
 }

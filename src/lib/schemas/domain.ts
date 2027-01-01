@@ -53,17 +53,38 @@ export function canTransition(from: JobState, to: JobState): boolean {
 }
 
 export const WORKER_STATES = [
+  'PENDING_ENROLL',
   'PENDING_APPROVAL',
   'AVAILABLE',
   'BUSY',
   'PAUSED',
   'DRAINING',
   'OFFLINE',
+  'UNCERTAIN',
   'QUARANTINED',
   'UNKNOWN',
 ] as const;
 export const workerStateSchema = z.enum(WORKER_STATES);
 export type WorkerState = z.infer<typeof workerStateSchema>;
+
+// Worker lifecycle. UNCERTAIN is never treated as free: a missed heartbeat
+// moves an attempt to UNCERTAIN and reconciliation decides the outcome.
+export const WORKER_TRANSITIONS: Record<WorkerState, WorkerState[]> = {
+  PENDING_ENROLL: ['PENDING_APPROVAL', 'UNKNOWN'],
+  PENDING_APPROVAL: ['AVAILABLE', 'QUARANTINED', 'UNKNOWN'],
+  AVAILABLE: ['BUSY', 'PAUSED', 'DRAINING', 'OFFLINE', 'UNCERTAIN', 'QUARANTINED'],
+  BUSY: ['AVAILABLE', 'PAUSED', 'DRAINING', 'OFFLINE', 'UNCERTAIN', 'QUARANTINED'],
+  PAUSED: ['AVAILABLE', 'DRAINING', 'OFFLINE', 'QUARANTINED'],
+  DRAINING: ['AVAILABLE', 'OFFLINE', 'QUARANTINED'],
+  OFFLINE: ['AVAILABLE', 'PENDING_APPROVAL', 'UNCERTAIN', 'QUARANTINED'],
+  UNCERTAIN: ['AVAILABLE', 'OFFLINE', 'QUARANTINED'],
+  QUARANTINED: ['PENDING_APPROVAL', 'OFFLINE'],
+  UNKNOWN: ['PENDING_ENROLL', 'PENDING_APPROVAL', 'OFFLINE', 'QUARANTINED'],
+};
+
+export function canTransitionWorker(from: WorkerState, to: WorkerState): boolean {
+  return WORKER_TRANSITIONS[from]?.includes(to) ?? false;
+}
 
 export const TRUST_PROFILES = [
   'TRUSTED_SMOKE',
@@ -88,6 +109,7 @@ export function canPlace(profile: TrustProfile, workerTrust: TrustProfile): bool
 
 export const CAPABILITIES = [
   'jobs:create',
+  'jobs:launch:admin',
   'jobs:read:own',
   'jobs:read:any',
   'jobs:cancel:own',

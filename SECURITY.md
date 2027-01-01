@@ -1,26 +1,28 @@
-# Seguridad — Ventero (cervantes-compute)
+# Security - Ventero (cervantes-compute)
 
-## Reporte
+## Reporting
 
-Usa la pestaña de Security Advisories del repositorio GitHub privado.
-No abras issues públicos para vulnerabilidades.
+Use the Security Advisories tab in the private GitHub repository. Do not open
+public issues for vulnerabilities.
 
-## Alcance del MVP
+## MVP scope
 
-- El MVP incluye adaptadores REST de ClearML, OAuth2 de Discord y scheduler
-  determinista; no ejecuta entrenamientos reales sin autorización.
-- Las credenciales ClearML/Discord/GitHub se referencian como secretos
-  externos (Helm/entorno); nunca se commitean valores.
+- The MVP includes ClearML REST adapters, Discord OAuth2, and a deterministic
+  scheduler; it does not run real training jobs without authorization.
+- ClearML/Discord/GitHub credentials are referenced as external secrets
+  (Helm/environment); never commit their values.
 
-## Límites de aislamiento conocidos
+## Known isolation limits
 
-El aislamiento por contenedor Docker **no es suficiente** para código de
-terceros sin revisar. `examples/` y perfiles de confianza altos requieren
-revisión humana; ver `docs/threat-model.md` y `docs/limitations.md`.
+Docker container isolation **is not sufficient** for unreviewed third-party
+code. `examples/` and high-trust profiles require human review; see
+`docs/threat-model.md` and `docs/limitations.md`.
 
-## Secretos
+## Secrets
 
-- Bootstrap por entorno: `SECRET_KEY`, `CLEARML_API_ACCESS_KEY/SECRET`,
-  `DISCORD_CLIENT_ID/SECRET`, `GITHUB_APP_*` — solo nombres/refs.
-- `values-secret*`, `.env`, `*.admin-credentials` están gitignored.
-- CI corre `gitleaks` en cada push.
+- Bootstrap through environment variables: `SECRET_KEY`,
+  `CLEARML_API_ACCESS_KEY/SECRET`, `DISCORD_CLIENT_ID/SECRET`, `GITHUB_APP_*`;
+  names and refs only.
+- `values-secret*`, `.env`, and `*.admin-credentials` are gitignored.
+- CI runs `check`, `lint:types`, `test`, and `build` on every push/PR;
+  `gitleaks` is not configured yet.
