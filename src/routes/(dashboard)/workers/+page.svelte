@@ -134,11 +134,11 @@
           </dl>
           <p class="mt-3 text-xs text-muted-foreground">Worker without required isolation controls never receives incompatible trust profiles.</p>
         {:else}
-          <pre class="max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(selected!.events ?? selected!.recent_events ?? [], null, 2)}</pre>
+          <pre class="max-h-64 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(selected!.events ?? selected!.recent_events ?? [], null, 2)}</pre>
         {/if}
       {/snippet}
     </Tabs>
-    <div class="mt-4 flex flex-wrap gap-2 border-t border-border/60 pt-4">
+    <div class="mt-4 flex flex-wrap gap-2 border-t border-foreground/10 pt-4">
       <Button size="sm" variant="outline" onclick={() => (confirmAction = 'pause')}>Pause</Button>
       <Button size="sm" variant="outline" onclick={() => (confirmAction = 'resume')}>Resume</Button>
       <Button size="sm" variant="outline" onclick={() => (confirmAction = 'drain')}>Drain</Button>

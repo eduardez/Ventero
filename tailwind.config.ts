@@ -8,7 +8,8 @@ import type { Config } from 'tailwindcss';
 const token = (name: string) => `color-mix(in oklch, var(--${name}) calc(<alpha-value> * 100%), transparent)`;
 
 export default {
-  darkMode: ['class'],
+  // Dark editorial is the :root default; .light opts out, so dark: variants key off it.
+  darkMode: ['class', ':root:not(.light)'],
   content: ['./src/**/*.{html,js,svelte,ts}'],
   theme: {
     extend: {
@@ -36,18 +37,18 @@ export default {
         sidebar: { DEFAULT: token('sidebar'), foreground: token('sidebar-foreground'), border: token('sidebar-border') },
       },
       fontFamily: {
-        sans: ['"Inter Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['"Sora Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['"Figtree Variable"', 'ui-rounded', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'sans-serif'],
+        display: ['"Figtree Variable"', 'ui-rounded', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'sans-serif'],
         mono: ['"JetBrains Mono Variable"', 'ui-monospace', 'monospace'],
       },
       borderColor: {
         DEFAULT: token('border'),
       },
       borderRadius: {
-        control: '0.375rem',
-        card: '0.75rem',
-        floating: '1rem',
-        modal: '1rem',
+        control: '0.75rem',
+        card: '1.25rem',
+        floating: '1.5rem',
+        modal: '1.5rem',
         pill: '9999px',
       },
       opacity: {

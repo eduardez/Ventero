@@ -24,8 +24,8 @@
 <div class="group/sidebar hidden items-stretch gap-3 md:flex">
   <nav class="flex shrink-0 items-stretch" aria-label="Modules">
     <div class="surface-sidebar surface-shadow-sm flex w-14 flex-col items-center gap-1 px-1.5 py-3">
-      <a href="/overview" class="mb-2 flex h-9 w-9 items-center justify-center rounded-control bg-primary font-display text-sm font-bold text-primary-foreground" aria-label="Ventero home">
-        V
+      <a href="/overview" class="mb-2 flex h-9 w-9 items-center justify-center rounded-control bg-primary text-primary-foreground" aria-label="Ventero home">
+        <span class="text-base leading-none" aria-hidden="true">🍲</span>
       </a>
       <ul class="flex flex-1 flex-col items-center gap-1">
         {#each NAV_GROUPS as group (group.id)}
@@ -37,20 +37,20 @@
               aria-current={activeGroup.id === group.id ? 'true' : undefined}
               class={'transition-ui flex h-9 w-9 items-center justify-center rounded-control ' +
                 (activeGroup.id === group.id
-                  ? 'bg-muted/60 text-foreground ring-1 ring-border/60'
-                  : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground')}
+                  ? 'bg-primary/20 text-primary'
+                  : 'text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground')}
             >
               <Icon name={group.icon} class="h-[18px] w-[18px]" />
             </a>
           </li>
         {/each}
       </ul>
-      <div class="flex flex-col items-center gap-1 border-t border-border/60 pt-2">
+      <div class="flex flex-col items-center gap-1 border-t border-foreground/10 pt-2">
         <a
           href="/overview"
           title="Home"
           aria-label="Home"
-          class="transition-ui flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+          class="transition-ui flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
         >
           <Icon name="home" class="h-[18px] w-[18px]" />
         </a>
@@ -71,7 +71,7 @@
         {#if !collapsed}<span class="text-xs font-medium text-muted-foreground">{activeGroup.label}</span>{/if}
         <button
           type="button"
-          class="transition-ui inline-flex h-7 w-7 items-center justify-center rounded-control text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+          class="transition-ui inline-flex h-7 w-7 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
           aria-label="Collapse navigation"
           title="Collapse navigation"
           onclick={toggleCollapsed}
@@ -87,11 +87,11 @@
               title={collapsed ? item.label : undefined}
               aria-label={collapsed ? item.label : undefined}
               aria-current={isActive(page.url.pathname, item.href) ? 'page' : undefined}
-              class={'transition-ui group flex min-h-9 items-center rounded-control text-sm ' +
+              class={'transition-ui group flex min-h-9 items-center rounded-control text-sm active:scale-[0.98] ' +
                 (collapsed ? 'h-9 w-full justify-center px-0 ' : 'gap-2.5 px-2.5 py-1.5 ') +
                 (isActive(page.url.pathname, item.href)
-                  ? 'bg-muted/60 font-medium text-foreground ring-1 ring-border/60'
-                  : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground')}
+                  ? 'bg-primary/15 font-medium text-foreground'
+                  : 'text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground')}
             >
               <Icon name={item.icon} class="h-4 w-4 shrink-0" />
               {#if !collapsed}

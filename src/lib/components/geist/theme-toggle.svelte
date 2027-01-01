@@ -1,5 +1,5 @@
 <!-- File: src/lib/components/geist/theme-toggle.svelte
- * Purpose: Three-state theme control (system → light → dark), persisted as ventero-theme and applied as .dark on html.
+ * Purpose: Three-state theme control (system → light → dark), persisted as ventero-theme and applied as .light on html (dark editorial is the default).
  * Backlinks: src/app.html (early script), src/lib/nav.ts, src/lib/components/aspa/layout-shell.svelte
  -->
 <script lang="ts">
@@ -15,28 +15,20 @@
   let { caption = '', class: className = '' }: { caption?: string; class?: string } = $props();
   const buttonClass = $derived(
     className ||
-      'transition-ui inline-flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+      'transition-ui inline-flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/10 hover:text-foreground'
   );
 
   let mode = $state<Mode>('system');
-  let media: MediaQueryList | null = null;
 
   function apply(next: Mode) {
-    const dark = next === 'dark' || (next === 'system' && media?.matches === true);
-    document.documentElement.classList.toggle('dark', dark);
-  }
-
-  function onSystemChange() {
-    if (mode === 'system') apply('system');
+    const light = next === 'light';
+    document.documentElement.classList.toggle('light', light);
   }
 
   onMount(() => {
-    media = window.matchMedia('(prefers-color-scheme: dark)');
     const stored = localStorage.getItem(STORAGE_KEY);
     mode = ORDER.includes(stored as Mode) ? (stored as Mode) : 'system';
     apply(mode);
-    media.addEventListener('change', onSystemChange);
-    return () => media?.removeEventListener('change', onSystemChange);
   });
 
   function cycle() {

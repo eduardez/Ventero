@@ -168,7 +168,7 @@
     <button
       type="button"
       aria-label={item.name}
-      class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+      class="flex min-h-11 shrink-0 items-center gap-2 rounded-control px-3 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none active:scale-[0.97] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
       onclick={() => {
         item.action?.();
         closeRail();
@@ -181,9 +181,9 @@
     <a
       href={item.href}
       aria-current={active ? 'page' : undefined}
-      class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none {active
-        ? 'bg-muted/70 text-foreground shadow-sm ring-1 ring-border/60'
-        : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'}"
+      class="flex min-h-11 shrink-0 items-center gap-2 rounded-control px-3 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none active:scale-[0.97] {active
+        ? 'bg-primary/15 text-foreground'
+        : 'text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground'}"
       onclick={() => closeRail()}
     >
       <Icon name={item.icon} class="h-4 w-4 text-primary/70" />
@@ -191,7 +191,7 @@
     </a>
   {:else}
     <span
-      class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold text-muted-foreground"
+      class="flex min-h-11 shrink-0 items-center gap-2 rounded-control px-3 py-2 text-xs font-semibold text-muted-foreground"
       title={item.name}
     >
       <Icon name={item.icon} class="h-4 w-4 text-primary/70" />
@@ -222,9 +222,9 @@
                   href={module.href}
                   aria-label={module.name}
                   aria-current={activeModule?.id === module.id ? 'page' : undefined}
-                  class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none {activeModule?.id === module.id
-                    ? 'bg-muted/70 text-foreground shadow-sm ring-1 ring-border/60'
-                    : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'}"
+                  class="flex min-h-11 shrink-0 items-center gap-2 rounded-control px-3 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none active:scale-[0.97] {activeModule?.id === module.id
+                    ? 'bg-primary/15 text-foreground'
+                    : 'text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground'}"
                   onclick={() => (menuOpen = false)}
                 >
                   <Icon name={module.icon} class="h-4 w-4 text-primary/70" />
@@ -253,7 +253,7 @@
 
       <nav
         aria-label="Primary"
-        class="flex items-center justify-evenly gap-1 rounded-b-lg px-3 py-2"
+        class="flex items-center justify-evenly gap-1 px-3 py-2"
         data-mobile-bottom-nav-bar
       >
         <button
@@ -262,8 +262,8 @@
           aria-expanded={menuOpen}
           aria-controls="mobile-bottom-nav-modules"
           onclick={toggleMenu}
-          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md px-2 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {menuOpen || activeModule
-            ? 'bg-muted/70 text-foreground'
+          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-control px-2 py-2 text-xs font-semibold active:scale-[0.97] transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {menuOpen || activeModule
+            ? 'bg-primary/15 text-foreground'
             : 'text-muted-foreground hover:text-foreground'}"
         >
           <Icon name="menu" class="h-5 w-5 text-primary/70" />
@@ -276,8 +276,8 @@
           aria-expanded={submenuOpen}
           aria-controls="mobile-bottom-nav-subsections"
           onclick={toggleSubmenu}
-          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md px-2 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {submenuOpen
-            ? 'bg-muted/70 text-foreground'
+          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-control px-2 py-2 text-xs font-semibold active:scale-[0.97] transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {submenuOpen
+            ? 'bg-primary/15 text-foreground'
             : 'text-muted-foreground hover:text-foreground'}"
         >
           <Icon name="list" class="h-5 w-5 text-primary/70" />
@@ -288,11 +288,11 @@
           href={homeTarget}
           aria-label="Home"
           aria-current={isHomeActive ? 'page' : undefined}
-          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md px-2 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {isHomeActive
-            ? 'bg-primary/10 text-primary'
+          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-control px-2 py-2 text-xs font-semibold active:scale-[0.97] transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {isHomeActive
+            ? 'bg-primary/15 text-foreground'
             : 'text-muted-foreground hover:text-foreground'}"
         >
-          <Icon name="home" class="h-5 w-5 text-primary" />
+          <Icon name="home" class="h-5 w-5 text-primary/70" />
           {#if showLabels}<span class="mt-0.5">Home</span>{/if}
         </a>
 
@@ -300,8 +300,8 @@
           href="/settings"
           aria-label="Settings"
           aria-current={isSettingsActive ? 'page' : undefined}
-          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md px-2 py-2 text-xs font-semibold transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {isSettingsActive
-            ? 'bg-primary/10 text-primary'
+          class="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-control px-2 py-2 text-xs font-semibold active:scale-[0.97] transition-ui motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {isSettingsActive
+            ? 'bg-primary/15 text-foreground'
             : 'text-muted-foreground hover:text-foreground'}"
         >
           <Icon name="settings" class="h-5 w-5 text-primary/70" />
@@ -310,7 +310,7 @@
 
         <ThemeToggle
           caption={showLabels ? 'Theme' : undefined}
-          class="flex h-auto min-h-11 w-auto min-w-0 flex-1 flex-col items-center justify-center rounded-md px-2 py-2 text-xs font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/30"
+          class="flex h-auto min-h-11 w-auto min-w-0 flex-1 flex-col items-center justify-center rounded-control px-2 py-2 text-xs font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/30"
         />
       </nav>
     </div>

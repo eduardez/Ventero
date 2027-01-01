@@ -121,7 +121,7 @@
       {#if simulateMutation.isError}<span class="text-xs text-destructive">{String(simulateMutation.error)}</span>{/if}
     </div>
     {#if simulateMutation.data}
-      <pre class="mt-4 max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(simulateMutation.data, null, 2)}</pre>
+      <pre class="mt-4 max-h-64 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(simulateMutation.data, null, 2)}</pre>
     {/if}
   </Card>
 </section>

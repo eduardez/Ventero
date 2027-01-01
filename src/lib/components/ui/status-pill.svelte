@@ -13,7 +13,7 @@
   };
   const tones: Record<string, string> = {
     success: 'text-success',
-    warning: 'text-warning-foreground',
+    warning: 'text-warning',
     danger: 'text-destructive',
     info: 'text-primary',
     muted: 'text-muted-foreground',

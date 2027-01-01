@@ -45,7 +45,7 @@ Confirmed:
 - Name: **Ventero** (product), `cervantes-compute` (internal platform name).
 - Voice: operator English. Controls name the next state or exact action.
 - Tone: a calm, focused operator console, not a generic admin shell.
-- Visual system: the Calm Studio contract — Cool Paper, Polar Indigo, Inter/Sora/JetBrains Mono, semantic oklch state colors, quiet surfaces, purposeful motion.
+- Visual system: the iOS 26 Liquid Glass contract — dark system canvas, floating glass toolbars and frosted surfaces, softened System Blue accent, rounded Figtree + JetBrains Mono, rounded Phosphor-bold icons, semantic oklch state colors, purposeful motion.
 
 ## Evidence on Hand
 

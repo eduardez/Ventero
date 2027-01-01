@@ -101,6 +101,6 @@
 {#if lastResult}
   <section>
     <h2 class="mb-2 font-display text-sm font-semibold">Last test result — {lastResult.name}</h2>
-    <pre class="max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(lastResult.result, null, 2)}</pre>
+    <pre class="max-h-64 overflow-auto rounded-[0.625rem] border border-foreground/10 bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(lastResult.result, null, 2)}</pre>
   </section>
 {/if}

@@ -10,7 +10,7 @@
   let busy = $state(false);
 
   const lifecycle = [
-    { state: 'SUBMITTED', tone: 'text-warning-foreground' },
+    { state: 'SUBMITTED', tone: 'text-warning' },
     { state: 'VALIDATING', tone: 'text-primary' },
     { state: 'PENDING_REVIEW', tone: 'text-primary' },
     { state: 'QUEUED', tone: 'text-primary' },
@@ -35,7 +35,7 @@
   <section class="flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-16">
     <div class="mx-auto w-full max-w-sm">
       <div class="mb-8 flex items-center gap-2.5">
-        <span class="flex h-9 w-9 items-center justify-center rounded-control bg-primary font-display text-sm font-bold text-primary-foreground">V</span>
+        <span class="flex h-9 w-9 items-center justify-center rounded-control bg-primary text-primary-foreground"><span class="text-base leading-none" aria-hidden="true">🍲</span></span>
         <div>
           <h1 class="font-display text-xl font-semibold tracking-tight">Ventero</h1>
           <p class="text-xs text-muted-foreground">cervantes-compute</p>
@@ -53,18 +53,18 @@
     </div>
   </section>
 
-  <section class="hidden border-l border-border/60 bg-card lg:flex lg:flex-col lg:justify-center lg:p-16" aria-hidden="true">
+  <section class="surface-card hidden rounded-none rounded-l-2xl lg:flex lg:flex-col lg:justify-center lg:p-16" aria-hidden="true">
     <div class="mx-auto w-full max-w-md">
       <p class="text-xs font-medium text-muted-foreground">Job lifecycle</p>
       <ol class="mt-4 space-y-3">
         {#each lifecycle as step, index (step.state)}
           <li class="flex items-center gap-3 text-sm">
-            <span class="flex h-6 w-6 items-center justify-center rounded-full bg-muted/60 font-mono text-[11px] text-muted-foreground">{index + 1}</span>
+            <span class="flex h-6 w-6 items-center justify-center rounded-full bg-foreground/10 font-mono text-[11px] text-muted-foreground">{index + 1}</span>
             <span class={'font-mono text-xs ' + step.tone}>{step.state}</span>
           </li>
         {/each}
       </ol>
-      <div class="mt-8 border-t border-border/60 pt-4 text-xs text-muted-foreground">
+      <div class="mt-8 border-t border-foreground/10 pt-4 text-xs text-muted-foreground">
         PostgreSQL is the source of truth. ClearML is the execution backend, never the record.
       </div>
     </div>

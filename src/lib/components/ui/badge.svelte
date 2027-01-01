@@ -19,14 +19,14 @@
   } = $props();
   const effective = $derived(variant || tone);
   const tones: Record<string, string> = {
-    default: 'bg-primary/12 text-primary',
-    secondary: 'bg-muted text-muted-foreground',
-    outline: 'border border-border/60 text-foreground',
-    success: 'bg-success/12 text-success',
-    warning: 'bg-warning/16 text-warning-foreground',
-    danger: 'bg-destructive/12 text-destructive',
-    info: 'bg-primary/12 text-primary',
-    muted: 'bg-muted text-muted-foreground',
+    default: 'border border-primary/30 bg-primary/12 text-primary',
+    secondary: 'border border-foreground/10 bg-foreground/[0.06] text-muted-foreground',
+    outline: 'border border-foreground/15 text-foreground',
+    success: 'border border-success/30 bg-success/12 text-success',
+    warning: 'border border-warning/30 bg-warning/14 text-warning',
+    danger: 'border border-destructive/30 bg-destructive/12 text-destructive',
+    info: 'border border-primary/30 bg-primary/12 text-primary',
+    muted: 'border border-foreground/10 bg-foreground/[0.06] text-muted-foreground',
   };
 </script>
 <span class={'inline-flex h-[1.375rem] items-center gap-1.5 rounded-pill px-2 text-xs font-medium ' + (tones[effective] ?? tones.default) + ' ' + className}>

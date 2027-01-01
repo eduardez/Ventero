@@ -21,7 +21,7 @@
   <select
     bind:value
     class={cn(
-      'transition-ui flex h-8 w-full rounded-control border border-input bg-transparent px-3 py-1 text-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:bg-input/30 motion-reduce:transition-none',
+      'transition-ui flex h-9 w-full rounded-control border border-foreground/15 bg-foreground/[0.06] px-3 py-1 text-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 motion-reduce:transition-none',
       className
     )}
   >

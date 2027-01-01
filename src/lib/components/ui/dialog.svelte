@@ -4,6 +4,7 @@
  -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Icon from './icon.svelte';
   let {
     open = $bindable(false),
     title = '',
@@ -60,10 +61,12 @@
 <svelte:window onkeydown={onkeydown} />
 {#if open}
   <div class="transition-ui-slow fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 motion-reduce:transition-none" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-    <div bind:this={panel} class="surface-shadow-xl max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-modal border border-border/60 bg-popover p-6 text-popover-foreground" role="dialog" aria-modal="true" aria-label={title}>
+    <div bind:this={panel} class="surface-shadow-xl border-gradient glass-popover max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-modal p-6 text-popover-foreground" role="dialog" aria-modal="true" aria-label={title}>
       <div class="mb-4 flex items-start justify-between gap-4">
         <h2 class="font-display text-lg font-semibold tracking-tight">{title}</h2>
-        <button type="button" class="transition-ui inline-flex h-8 w-8 items-center justify-center rounded-control text-muted-foreground hover:bg-muted/60 hover:text-foreground motion-reduce:transition-none" aria-label="Close" onclick={close}>✕</button>
+        <button type="button" class="transition-ui inline-flex h-8 w-8 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/10 hover:text-foreground motion-reduce:transition-none" aria-label="Close" onclick={close}>
+          <Icon name="x" class="h-4 w-4" />
+        </button>
       </div>
       <div class="text-sm">{@render children?.()}</div>
       {#if footer}<div class="mt-6 flex justify-end gap-2">{@render footer()}</div>{/if}

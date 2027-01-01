@@ -111,7 +111,7 @@
     <p class="mt-1 text-sm text-muted-foreground">Display ID: <span class="font-mono text-xs">{submittedJob.display_id ?? submittedJob.id ?? '—'}</span></p>
     <details class="mt-4">
       <summary class="cursor-pointer text-xs font-medium text-muted-foreground">Response payload</summary>
-      <pre class="mt-2 max-h-72 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(submittedJob, null, 2)}</pre>
+      <pre class="mt-2 max-h-72 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(submittedJob, null, 2)}</pre>
     </details>
     <div class="mt-4 flex gap-2">
       <Button onclick={() => goto('/jobs')}>View jobs</Button>
@@ -126,8 +126,8 @@
           (index === step
             ? 'border-primary/40 bg-primary/12 font-medium text-primary ring-1 ring-primary/30'
             : index < step
-              ? 'border-border/60 bg-muted/50 text-muted-foreground'
-              : 'border-dashed border-border/60 text-muted-foreground')}
+              ? 'border-foreground/10 bg-foreground/[0.06] text-muted-foreground'
+              : 'border-dashed border-foreground/10 text-muted-foreground')}
         aria-current={index === step ? 'step' : undefined}
       >
         {#if index < step}<span aria-hidden="true">✓ </span>{/if}{index + 1}. {label}
@@ -171,7 +171,7 @@
         <Input label="Dataset key (optional allowlisted)" class="font-mono" bind:value={dataset_key} />
         <label class="block space-y-1.5">
           <span class="field-label">Parameters (JSON)</span>
-          <textarea bind:value={params} rows="8" class="w-full rounded-control border border-input bg-transparent p-3 font-mono text-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:bg-input/30"></textarea>
+          <textarea bind:value={params} rows="8" class="w-full rounded-control border border-input bg-transparent p-3 font-mono text-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 "></textarea>
         </label>
       </div>
     {:else if step === 4}
@@ -179,11 +179,11 @@
         <h2 class="font-display text-sm font-semibold">Dry-run scheduling preview</h2>
         <p class="text-xs text-muted-foreground">Uses the same selection policy as the real scheduler; does not reserve resources or create remote tasks.</p>
         {#if simulateQuery.isPending}
-          <div class="h-28 animate-pulse rounded-lg bg-muted/50"></div>
+          <div class="h-28 animate-pulse rounded-[0.625rem] bg-foreground/[0.06]"></div>
         {:else if simulateQuery.isError}
           <div class="banner banner--warning">Preview unavailable: {String(simulateQuery.error)}</div>
         {:else}
-          <pre class="max-h-72 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(simulateQuery.data, null, 2)}</pre>
+          <pre class="max-h-72 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(simulateQuery.data, null, 2)}</pre>
         {/if}
       </div>
     {:else}
@@ -191,7 +191,7 @@
         <h2 class="font-display text-sm font-semibold">Review &amp; submit</h2>
         <dl class="grid gap-x-6 gap-y-2 sm:grid-cols-2">
           {#each reviewSummary as row (row.label)}
-            <div class="flex min-w-0 justify-between gap-3 border-b border-border/60 pb-2 text-sm">
+            <div class="flex min-w-0 justify-between gap-3 border-b border-foreground/10 pb-2 text-sm">
               <dt class="text-muted-foreground">{row.label}</dt>
               <dd class={'truncate text-right ' + (row.mono ? 'font-mono text-xs' : '')}>{row.value}</dd>
             </div>
@@ -199,13 +199,13 @@
         </dl>
         <details>
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">Parameters JSON</summary>
-          <pre class="mt-2 max-h-48 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{params}</pre>
+          <pre class="mt-2 max-h-48 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{params}</pre>
         </details>
         <p class="text-xs text-muted-foreground">Submission enters VALIDATING and follows the server-side state machine. Invalid transitions are rejected.</p>
       </div>
     {/if}
 
-    <div class="mt-6 flex justify-between border-t border-border/60 pt-4">
+    <div class="mt-6 flex justify-between border-t border-foreground/10 pt-4">
       <Button variant="outline" disabled={step === 0} onclick={back}>Back</Button>
       {#if step < steps.length - 1}
         <Button onclick={next}>Next</Button>

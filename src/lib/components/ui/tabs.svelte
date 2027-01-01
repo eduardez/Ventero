@@ -35,7 +35,7 @@
   }
 </script>
 <div>
-  <div class="mb-3 inline-flex flex-wrap gap-1 rounded-lg bg-muted/50 p-1" role="tablist">
+  <div class="mb-3 inline-flex flex-wrap gap-1 rounded-control border border-foreground/10 bg-foreground/[0.05] p-1" role="tablist">
     {#each items as item, index (item.value)}
       <button
         type="button"
@@ -43,7 +43,7 @@
         aria-selected={value === item.value}
         tabindex={value === item.value ? 0 : -1}
         class={value === item.value
-          ? 'transition-ui rounded-control bg-card px-3 py-1.5 text-sm font-medium text-foreground shadow-sm motion-reduce:transition-none'
+          ? 'transition-ui rounded-control bg-foreground/10 px-3 py-1.5 text-sm font-medium text-foreground shadow-[inset_0_1px_0_var(--glass-highlight)] motion-reduce:transition-none'
           : 'transition-ui rounded-control px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground motion-reduce:transition-none'}
         onclick={() => (value = item.value)}
         onkeydown={(event) => onkeydown(event, index)}

@@ -212,24 +212,24 @@
           {/if}
         {:else if current === 'logs'}
           {#if logError}<p class="banner banner--warning mb-2 text-xs">{logError}</p>{/if}
-          <pre class="max-h-64 min-h-24 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{logs.length ? logs.join('\n') : 'No log output yet.'}</pre>
+          <pre class="max-h-64 min-h-24 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{logs.length ? logs.join('\n') : 'No log output yet.'}</pre>
         {:else if current === 'attempts'}
-          <pre class="max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(detail?.attempts ?? [], null, 2)}</pre>
+          <pre class="max-h-64 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(detail?.attempts ?? [], null, 2)}</pre>
         {:else if current === 'timeline'}
-          <pre class="max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(detail?.events ?? [], null, 2)}</pre>
+          <pre class="max-h-64 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(detail?.events ?? [], null, 2)}</pre>
         {:else if current === 'metrics'}
           {#if metricsQuery.isPending}
-            <div class="h-24 animate-pulse rounded-lg bg-muted/50"></div>
+            <div class="h-24 animate-pulse rounded-[0.625rem] bg-foreground/[0.06]"></div>
           {:else if metricsQuery.isError}
             <p class="banner banner--danger text-xs">Failed to load metrics: {String(metricsQuery.error)}</p>
           {:else if metrics.length === 0}
             <p class="text-sm text-muted-foreground">No metrics recorded yet.</p>
           {:else}
-            <pre class="max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(metrics, null, 2)}</pre>
+            <pre class="max-h-64 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(metrics, null, 2)}</pre>
           {/if}
         {:else if current === 'sync'}
           {#if syncQuery.isPending}
-            <div class="h-24 animate-pulse rounded-lg bg-muted/50"></div>
+            <div class="h-24 animate-pulse rounded-[0.625rem] bg-foreground/[0.06]"></div>
           {:else if syncQuery.isError}
             <p class="banner banner--danger text-xs">Failed to load sync state: {String(syncQuery.error)}</p>
           {:else if syncState}
@@ -238,11 +238,11 @@
               <div class="flex items-center justify-between"><dt class="text-muted-foreground">Outbox pending</dt><dd class="tabular-nums">{syncState.outbox?.pending ?? 0}</dd></div>
               <div class="flex items-center justify-between"><dt class="text-muted-foreground">Outbox processed</dt><dd class="tabular-nums">{syncState.outbox?.processed ?? 0}</dd></div>
             </dl>
-            <pre class="mt-3 max-h-64 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(syncState.tasks ?? [], null, 2)}</pre>
+            <pre class="mt-3 max-h-64 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(syncState.tasks ?? [], null, 2)}</pre>
           {/if}
         {:else}
           {#if artifactsQuery.isPending}
-            <div class="h-24 animate-pulse rounded-lg bg-muted/50"></div>
+            <div class="h-24 animate-pulse rounded-[0.625rem] bg-foreground/[0.06]"></div>
           {:else if artifactsQuery.isError}
             <p class="banner banner--danger text-xs">Failed to load artifacts: {String(artifactsQuery.error)}</p>
           {:else if artifacts.length === 0}
@@ -265,7 +265,7 @@
         {/if}
       {/snippet}
     </Tabs>
-    <div class="mt-4 flex flex-wrap gap-2 border-t border-border/60 pt-4">
+    <div class="mt-4 flex flex-wrap gap-2 border-t border-foreground/10 pt-4">
       {#if selected}
         {#if selectedState === 'VALIDATING'}
           <Button size="sm" variant="outline" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'validate' })}>Validate</Button>

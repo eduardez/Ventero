@@ -118,7 +118,7 @@
 {/if}
 
 <Dialog open={selected !== null} onclose={() => { selected = null; confirmCritical = false; }} title={`Edit ${selected ? keyOf(selected) : ''}`}>
-  <textarea bind:value={draft} rows="14" class="w-full rounded-control border border-input bg-background p-3 font-mono text-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:bg-input/30"></textarea>
+  <textarea bind:value={draft} rows="14" class="w-full rounded-control border border-input bg-background p-3 font-mono text-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 "></textarea>
   <label class="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
     <input type="checkbox" class="h-4 w-4 rounded border-input accent-[var(--primary)] focus-visible:ring-2 focus-visible:ring-primary/30" bind:checked={confirmCritical} />
     {#if isCritical}This is a critical key; explicit confirmation is required.{:else}Record explicit confirmation for this change.{/if}
@@ -131,7 +131,7 @@
 
 <Dialog open={historyKey !== null} onclose={() => { historyKey = null; rollbackTarget = null; }} title={`History — ${historyKey ?? ''}`}>
   {#if historyQuery.isPending}
-    <div class="h-24 animate-pulse rounded-lg bg-muted/50"></div>
+    <div class="h-24 animate-pulse rounded-[0.625rem] bg-foreground/[0.06]"></div>
   {:else if historyQuery.isError}
     <p class="banner banner--danger text-xs">Failed to load history: {String(historyQuery.error)}</p>
   {:else if history.length === 0}
@@ -139,7 +139,7 @@
   {:else}
     <ul class="max-h-72 space-y-2 overflow-auto">
       {#each history as rev (rev.id ?? rev.version)}
-        <li class="flex items-start justify-between gap-3 rounded-lg border border-border/60 p-3">
+        <li class="flex items-start justify-between gap-3 rounded-[0.625rem] border border-foreground/10 p-3">
           <div class="min-w-0">
             <div class="flex items-center gap-2 text-xs"><Badge tone="muted">v{rev.version}</Badge><span class="text-muted-foreground">{rev.applied_by ?? '—'} · {rev.applied_at ? new Date(rev.applied_at).toLocaleString() : '—'}</span></div>
             <pre class="mt-1 max-h-20 overflow-auto font-mono text-[11px] text-muted-foreground">{JSON.stringify(rev.value, null, 2)}</pre>
@@ -156,7 +156,7 @@
 
 <Dialog open={rollbackTarget !== null} onclose={() => (rollbackTarget = null)} title="Confirm rollback">
   <p>Roll back <strong class="font-mono">{historyKey}</strong> to version <strong>{rollbackTarget?.version}</strong>? This appends a new revision copying the historical value.</p>
-  <pre class="mt-3 max-h-52 overflow-auto rounded-lg bg-muted/50 p-2 font-mono text-xs">{JSON.stringify(rollbackTarget?.value ?? {}, null, 2)}</pre>
+  <pre class="mt-3 max-h-52 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-2 font-mono text-xs">{JSON.stringify(rollbackTarget?.value ?? {}, null, 2)}</pre>
   {#snippet footer()}
     <Button variant="outline" onclick={() => (rollbackTarget = null)}>Cancel</Button>
     <Button variant="destructive" disabled={rollbackMutation.isPending} onclick={() => rollbackTarget && historyKey && rollbackMutation.mutate({ key: historyKey, version: String(rollbackTarget.version) })}>

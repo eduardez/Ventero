@@ -100,5 +100,5 @@
 {/if}
 
 <Dialog open={selected !== null} onclose={() => (selected = null)} title={`Audit event — ${selected?.event_type ?? selected?.type ?? ''}`}>
-  <pre class="max-h-80 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(selected, null, 2)}</pre>
+  <pre class="max-h-80 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(selected, null, 2)}</pre>
 </Dialog>

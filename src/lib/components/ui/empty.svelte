@@ -14,7 +14,7 @@
   }: { title?: string; description?: string; icon?: string; action?: Snippet; children?: Snippet } = $props();
 </script>
 <div class="flex flex-col items-center justify-center p-8 text-center">
-  <span class="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-muted/50 text-muted-foreground">
+  <span class="mb-3 flex h-10 w-10 items-center justify-center rounded-control border border-foreground/10 bg-foreground/[0.05] text-muted-foreground">
     <Icon name={icon} class="h-4 w-4" />
   </span>
   <h3 class="text-sm font-medium">{title}</h3>

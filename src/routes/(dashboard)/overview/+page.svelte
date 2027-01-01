@@ -87,7 +87,7 @@
         <Badge tone="muted">{workers.length} workers</Badge>
       </div>
       {#if workers.length === 0}
-        <Empty title="No workers registered" description="Workers appear after discovery or seeded inventory." icon="workers" />
+        <Empty title="No workers registered" description="Workers appear after node enrollment or ClearML discovery." icon="workers" />
       {:else}
         <ul class="list-reset">
           {#each workers.slice(0, 8) as worker (worker.id ?? worker.worker_id ?? worker.name)}

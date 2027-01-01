@@ -107,7 +107,7 @@
     {#if method !== 'GET'}
       <label class="mt-4 block space-y-1.5">
         <span class="field-label">JSON body</span>
-        <textarea bind:value={body} rows="7" class="w-full rounded-control border border-input bg-transparent p-3 font-mono text-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:bg-input/30"></textarea>
+        <textarea bind:value={body} rows="7" class="w-full rounded-control border border-input bg-transparent p-3 font-mono text-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 "></textarea>
       </label>
     {/if}
     <div class="mt-4 flex flex-wrap items-center gap-3">
@@ -122,7 +122,7 @@
           <span class="text-muted-foreground">Request ID: <span class="font-mono">{response.requestId}</span></span>
           <span class="text-muted-foreground tabular-nums">{response.durationMs} ms</span>
         </div>
-        <pre class="max-h-80 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{response.body}</pre>
+        <pre class="max-h-80 overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{response.body}</pre>
       </div>
     {/if}
   </Card>
@@ -130,7 +130,7 @@
   <div class="space-y-6">
     <Card class="p-5">
       <h2 class="mb-3 font-display text-sm font-semibold">Sanitized curl</h2>
-      <pre class="overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">{curlCommand()}</pre>
+      <pre class="overflow-auto rounded-[0.625rem] bg-foreground/[0.06] p-3 font-mono text-xs">{curlCommand()}</pre>
       <p class="mt-2 text-xs text-muted-foreground">No cookies, tokens or secrets are included.</p>
     </Card>
     <Card class="p-5">
