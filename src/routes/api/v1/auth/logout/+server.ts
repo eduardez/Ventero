@@ -2,7 +2,7 @@
  * File: src/routes/api/v1/auth/logout/+server.ts
  * Purpose: Destroy the current session and clear the session cookie.
  * Backlinks: src/lib/server/auth/session.ts
- * Last: 2025-12-30
+ * Last: 2027-01-01
  */
 
 import { json } from '@sveltejs/kit';
@@ -16,5 +16,8 @@ import {
 export const POST: RequestHandler = async (event) => {
   const session = resolveSession(event);
   if (session) deleteSession(session.id);
-  return json({ ok: true }, { headers: { 'set-cookie': serializeClearSessionCookie() } });
+  return json(
+    { ok: true },
+    { headers: { 'set-cookie': serializeClearSessionCookie(event.url.protocol === 'https:') } },
+  );
 };

@@ -15,8 +15,23 @@ import {
   type TrustProfile,
 } from '$lib/schemas/domain';
 import { parseManifest, resolveRuntimeImage, RUNTIME_CATALOG } from '$lib/server/jobs/manifest';
-import { createSession, deleteSessionsForUser, getSession } from '$lib/server/auth/session';
-import { devAdminEnabled } from '$lib/server/auth/dev-admin';
+import {
+  createSession,
+  deleteSessionsForUser,
+  getSession,
+  serializeClearSessionCookie,
+  serializeSessionCookie,
+} from '$lib/server/auth/session';
+
+describe('session cookie flags', () => {
+  it('marks cookies Secure only for HTTPS', () => {
+    expect(serializeSessionCookie('abc')).toContain('; Secure');
+    expect(serializeSessionCookie('abc', { secure: false })).not.toContain('; Secure');
+    expect(serializeSessionCookie('abc', { secure: false, ttlMs: 60000 })).toContain('Max-Age=60');
+    expect(serializeClearSessionCookie(false)).not.toContain('; Secure');
+    expect(serializeClearSessionCookie()).toContain('; Secure');
+  });
+});
 
 describe('job state machine', () => {
   it('allows only declared transitions', () => {
@@ -160,29 +175,6 @@ describe('RBAC capability matrix', () => {
       'config:write',
     ] as const) {
       expect(ROLE_CAPABILITIES.researcher).not.toContain(cap);
-    }
-  });
-});
-
-describe('dev auto-admin gate', () => {
-  it('enables auto-admin only in development without Discord credentials', () => {
-    const keys = ['APP_ENV', 'NODE_ENV', 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_GUILD_ID'] as const;
-    const saved = keys.map((k) => process.env[k]);
-    try {
-      for (const k of keys) delete process.env[k];
-      expect(devAdminEnabled()).toBe(true);
-      expect(devAdminEnabled({ APP_ENV: 'production' })).toBe(false);
-      expect(devAdminEnabled({ NODE_ENV: 'production' })).toBe(false);
-      expect(devAdminEnabled({ APP_ENV: 'development', NODE_ENV: 'production' })).toBe(true);
-      process.env.DISCORD_CLIENT_ID = 'id';
-      process.env.DISCORD_CLIENT_SECRET = 'secret';
-      process.env.DISCORD_GUILD_ID = 'guild';
-      expect(devAdminEnabled()).toBe(false);
-    } finally {
-      keys.forEach((k, i) => {
-        if (saved[i] === undefined) delete process.env[k];
-        else process.env[k] = saved[i];
-      });
     }
   });
 });

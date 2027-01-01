@@ -1,10 +1,10 @@
 /**
  * File: src/lib/server/auth/session.ts
  * Purpose: Server-side session store (in-memory for dev), session cookie helpers
- *          (HttpOnly, SameSite=Lax, Secure), and session lookup helpers.
+ * (HttpOnly, SameSite=Lax, Secure on HTTPS), and session lookup helpers.
  * Backlinks: src/lib/server/auth/discord.ts, src/lib/server/auth/rbac.ts,
  *            src/routes/auth/**, src/hooks.server.ts
- * Last: 2025-12-30
+ * Last: 2027-01-01
  */
 
 import { randomBytes } from 'node:crypto';
@@ -77,13 +77,19 @@ export function deleteSessionsForUser(userId: string): number {
   return removed;
 }
 
-export function serializeSessionCookie(sessionId: string, ttlMs = SESSION_TTL_MS): string {
+export function serializeSessionCookie(
+  sessionId: string,
+  opts: { ttlMs?: number; secure?: boolean } = {},
+): string {
+  const { ttlMs = SESSION_TTL_MS, secure = true } = opts;
   const maxAge = Math.floor(ttlMs / 1000);
-  return `${SESSION_COOKIE}=${sessionId}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=${maxAge}`;
+  const secureFlag = secure ? '; Secure' : '';
+  return `${SESSION_COOKIE}=${sessionId}; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=${maxAge}`;
 }
 
-export function serializeClearSessionCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0`;
+export function serializeClearSessionCookie(secure = true): string {
+  const secureFlag = secure ? '; Secure' : '';
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax${secureFlag}; Max-Age=0`;
 }
 
 export function readSessionCookieFromHeader(cookieHeader: string | null): string | undefined {

@@ -3,7 +3,7 @@
  * Purpose: Discord OAuth2 callback — exchange code, resolve guild role, upsert
  *          principal and issue session cookie.
  * Backlinks: src/lib/server/auth/discord.ts, src/lib/server/auth/session.ts
- * Last: 2025-12-30
+ * Last: 2027-01-01
  */
 
 import { error, redirect } from '@sveltejs/kit';
@@ -65,7 +65,9 @@ export const GET: RequestHandler = async (event) => {
     status: 302,
     headers: {
       location: '/overview',
-      'set-cookie': serializeSessionCookie(session.id),
+      'set-cookie': serializeSessionCookie(session.id, {
+        secure: event.url.protocol === 'https:',
+      }),
     },
   });
 };
