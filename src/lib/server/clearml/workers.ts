@@ -3,7 +3,7 @@
  * Purpose: ClearML worker inventory — listing, status, tags and hardware capabilities
  *          derived from reported runtime properties (no host access).
  * Backlinks: consumed by src/routes/api/v1/workers/**, src/lib/server/workers/**
- * Last: 2025-12-30
+ * Last: 2027-01-01
  */
 
 import { z } from 'zod';
@@ -37,16 +37,39 @@ export const workerRuntimePropertiesSchema = z.object({
 }).loose();
 export type WorkerRuntimeProperties = z.infer<typeof workerRuntimePropertiesSchema>;
 
+const clearmlWorkerUserSchema = z.union([
+  z.string(),
+  z.object({ id: z.string().nullable().optional(), name: z.string().nullable().optional() }).loose(),
+]);
+
+const clearmlWorkerQueueSchema = z.object({
+  id: z.string().nullable().optional(),
+  name: z.string().optional(),
+  num_tasks: z.number().optional(),
+}).loose();
+
 export const clearmlWorkerSchema = z.object({
   id: z.string(),
-  name: z.string().default(''),
-  user: z.string().nullable().optional(),
-  status: z.string().default('unknown'),
+  name: z.string().optional(),
+  user: clearmlWorkerUserSchema.nullable().optional(),
+  status: z.string().nullable().optional(),
   last_activity: z.string().nullable().optional(),
+  last_activity_time: z.string().nullable().optional(),
+  last_report_time: z.string().nullable().optional(),
+  queues: z.array(clearmlWorkerQueueSchema).optional(),
+  register_time: z.string().nullable().optional(),
+  register_timeout: z.number().nullable().optional(),
+  ip: z.string().nullable().optional(),
   tags: z.array(z.string()).optional(),
+  system_tags: z.array(z.string()).optional(),
   runtime_properties: z.union([workerRuntimePropertiesSchema, z.string()]).nullable().optional(),
   system_info: z.record(z.string(), z.unknown()).nullable().optional(),
-}).loose();
+  company: z.object({ id: z.string().optional(), name: z.string().optional() }).loose().nullable().optional(),
+  key: z.string().nullable().optional(),
+}).loose().transform((worker) => ({
+  ...worker,
+  name: worker.name?.trim() || worker.id,
+}));
 export type ClearMLWorker = z.infer<typeof clearmlWorkerSchema>;
 
 const workerListSchema = unwrap(z.object({ workers: z.array(clearmlWorkerSchema) }).loose());
@@ -123,7 +146,7 @@ export function getWorkerCapabilities(worker: ClearMLWorker): WorkerCapabilities
 
   return {
     worker_id: worker.id,
-    status: worker.status,
+    status: worker.status ?? 'unknown',
     cpu_count: runtime.cpu_count ?? runtime.cpu_cores ?? 0,
     memory_total_bytes: typeof runtime.memory_total === 'number' ? runtime.memory_total : null,
     gpu_count: runtime.gpu?.gpu_count ?? normalizedDevices.length,

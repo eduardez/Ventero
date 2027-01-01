@@ -70,8 +70,7 @@ Navigation groups live in `src/lib/nav.ts` (`NAV_GROUPS`); update `nav.ts` when 
 - **Operations** — Overview, Workers, Jobs.
 - **Scheduling** — Queues.
 - **Integrations** — Integrations.
-- **Administration** — Users, Settings, Audit.
-- **Development** — API Playground.
+- **Administration** — Users, Settings, Audit, API Playground.
 
 Active items expose `aria-current="page"` and get a quiet `bg-primary/15` wash with plain label text, never a heavy accent fill. Hover reveals a small right chevron with a 4px translation. The rail is collapsible; the choice persists in `localStorage` as `ventero-nav-collapsed`.
 

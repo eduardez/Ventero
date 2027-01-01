@@ -21,7 +21,7 @@ import {
 import { getClearMLConfig, getClearMLClient } from '$lib/server/clearml/client';
 import { clearmlTransitionPath, getTask, mapClearMlTaskStatus } from '$lib/server/clearml/tasks';
 import { listWorkers as listClearmlWorkers } from '$lib/server/clearml/workers';
-import { mergeClearmlReports, listWorkers } from '$lib/server/workers/inventory';
+import { syncClearmlWorkers } from '$lib/server/workers/inventory';
 import { QUEUE_NAMES, registerHandler } from './queue';
 import { drainOutbox } from '$lib/server/outbox/exporter';
 import { reconcileSimulations } from '$lib/server/simulation';
@@ -281,24 +281,23 @@ async function workerDiscovery(): Promise<void> {
   } catch {
     return;
   }
-  const [local, remote] = await Promise.all([
-    listWorkers(),
-    listClearmlWorkers({ limit: 500 }),
-  ]);
-  const merged = mergeClearmlReports(local, remote.map((w) => ({ id: w.id, name: w.name, status: w.status, tags: w.tags })));
-  const localById = new Map(local.map((w) => [w.worker_id, w]));
-  const changed = merged.filter((w) => w.state !== localById.get(w.worker_id)?.state);
-  for (const w of changed) {
-    await db
-      .update(workers)
-      .set({
-        state: w.state,
-        clearml_id: w.clearml_worker_id ?? null,
-        updated_at: new Date(),
-      })
-      .where(eq(workers.name, w.name));
-  }
-  await recordAuditRow('scheduler.worker_discovery', { total: merged.length, changed: changed.length });
+  const remote = await listClearmlWorkers({ limit: 500 });
+  const summary = await syncClearmlWorkers(
+    remote.map((worker) => ({
+      id: worker.id,
+      name: worker.name,
+      status: worker.status,
+      tags: worker.tags,
+      queues: worker.queues
+        ?.map((queue) => queue.name)
+        .filter((name): name is string => typeof name === 'string' && name.length > 0),
+      last_activity: worker.last_activity,
+      last_activity_time: worker.last_activity_time,
+      last_report_time: worker.last_report_time,
+      register_timeout: worker.register_timeout,
+    })),
+  );
+  await recordAuditRow('scheduler.worker_discovery', summary);
 }
 
 export async function startSchedulerRuntime(): Promise<void> {

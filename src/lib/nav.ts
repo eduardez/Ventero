@@ -50,13 +50,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/users', label: 'Users', icon: 'users' },
       { href: '/settings', label: 'Settings', icon: 'settings' },
       { href: '/audit', label: 'Audit', icon: 'audit' },
+      { href: '/playground', label: 'API Playground', icon: 'playground' },
     ],
-  },
-  {
-    id: 'development',
-    label: 'Development',
-    icon: 'playground',
-    items: [{ href: '/playground', label: 'API Playground', icon: 'playground' }],
   },
 ];
 
