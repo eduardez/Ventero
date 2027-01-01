@@ -14,11 +14,22 @@ import { hasCapability } from '$lib/server/auth/rbac';
 import { requireSameOrigin, verifyTotp, totpCode } from '$lib/server/auth/mfa';
 
 describe('PR05 admin launch guards', () => {
-  it('researcher and reviewer cannot use jobs:launch:admin path', () => {
+  it('researcher and reviewer hold no web/API path to create, approve, dispatch, retry, clone or cancel jobs', () => {
     expect(hasCapability('researcher', 'jobs:launch:admin')).toBe(false);
     expect(hasCapability('reviewer', 'jobs:launch:admin')).toBe(false);
     expect(hasCapability('admin', 'jobs:launch:admin')).toBe(true);
-    expect(ROLE_CAPABILITIES.researcher).toContain('jobs:create');
+    for (const role of ['researcher', 'reviewer'] as const) {
+      for (const cap of [
+        'jobs:create',
+        'jobs:approve',
+        'jobs:retry:any',
+        'jobs:cancel:any',
+        'jobs:cancel:own',
+      ] as const) {
+        expect(hasCapability(role, cap)).toBe(false);
+      }
+    }
+    expect(ROLE_CAPABILITIES.researcher).toEqual(['jobs:read:own']);
   });
 
   it('same-origin CSRF rejects missing or cross-origin Origin', () => {

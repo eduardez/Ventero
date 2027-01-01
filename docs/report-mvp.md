@@ -14,14 +14,15 @@ Fecha: 2026-12-31.
   solo para desarrollo.
 - Scheduler/reconciler pg-boss con handlers registrados en `init`.
 - Contratos (`contracts/openapi/openapi.json`, JSON Schema), ejemplos, CI,
-  documentación y ADRs.
+  documentación, ADRs e integración Discord DEV firmada (`/api/v1/discord/*` y
+  `/ventero`).
 
 ## Verificación local
 
 - `bun run check`: 973 archivos, 0 errores, 0 warnings (SvelteKit).
 - `bun run lint:types`: `tsc --noEmit` sin errores.
-- `bun run test`: 11 archivos, 59 tests (dominio, scheduler, admisión, nodos,
-  simulación).
+- `bun run test`: 18 archivos, 87 tests (dominio, scheduler, admisión, nodos,
+  simulación, Discord/OAuth offline).
 - `bun run build`: build de producción con adapter-node.
 - Smoke API y navegador sobre servidor local con simulación activa (sin red
   externa): wizard `/jobs/new` con `Idempotency-Key` → `PENDING_REVIEW` →
@@ -36,8 +37,11 @@ Fecha: 2026-12-31.
 ## Limitaciones aceptadas
 
 Ver `docs/limitations.md`. Riesgos principales: sesiones en memoria, auto-admin
-si faltan credenciales Discord, OAuth/GitHub/ClearML reales no contactados,
-simulación solo-dev y ausencia de suite E2E Playwright versionada.
+solo-dev (falla cerrado en producción), OAuth/GitHub/ClearML reales no
+contactados, Discord DEV sin piloto ni configuración de producción, simulación
+solo-dev y ausencia de suite E2E Playwright versionada. El chart Helm no
+inyecta variables de interacciones, no tiene egress HTTPS a Discord y
+`/api/v1/discord/health` reporta `production_ready: false`.
 
 ## Seguridad
 

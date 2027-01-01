@@ -10,6 +10,6 @@ export const load: LayoutServerLoad = (event) => {
   const session = resolveSession(event);
   if (!session) redirect(302, '/login');
   return {
-    user: { username: session.username, role: session.role },
+    user: { username: session.username, role: session.role, roles: session.roles ?? [session.role] },
   };
 };

@@ -9,7 +9,8 @@
 
 import { error, json } from '@sveltejs/kit';
 import { canTransition } from '$lib/schemas/domain';
-import { releaseJobResources } from '$lib/server/simulation';
+import { releaseJobResources, scheduleSimulation } from '$lib/server/simulation';
+import { simulationEnabled } from '$lib/server/execution/mode';
 import type { RequestHandler } from './$types';
 import { and, eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
@@ -38,21 +39,18 @@ type Action = (typeof ACTIONS)[number];
 
 async function cancelJob(job: JobRow, actor: string) {
   const current = job.state as JobState;
-  let updated = job;
+  // Idempotent cancellation: a terminal or already-pending cancel is returned as-is.
+  if (current === 'CANCELLED' || current === 'CANCELLING') return job;
   if (['RUNNING', 'STARTING', 'QUEUED'].includes(current)) {
-    if (canTransition(current, 'CANCELLING')) {
-      updated = await transitionJob(job, 'CANCELLING', { actor, eventType: 'job.cancel' });
-    } else {
-      updated = await transitionJob(job, 'CANCELLED', { actor, eventType: 'job.cancel' });
-    }
-  } else {
-    updated = await transitionJob(job, 'CANCELLED', { actor, eventType: 'job.cancel' });
+    // Running work stays CANCELLING until the executor acknowledges; resources
+    // are released only by the acknowledgement path (simulation loop / worker).
+    const pending = await transitionJob(job, 'CANCELLING', { actor, eventType: 'job.cancel' });
+    if (simulationEnabled()) scheduleSimulation(job.id);
+    return pending;
   }
+  const cancelled = await transitionJob(job, 'CANCELLED', { actor, eventType: 'job.cancel' });
   await releaseJobResources(job.id, 'cancelled');
-  if (updated.state === 'CANCELLING') {
-    return transitionJob(updated, 'CANCELLED', { actor, eventType: 'job.cancelled' });
-  }
-  return updated;
+  return cancelled;
 }
 
 export const POST: RequestHandler = async (event) => {
@@ -158,7 +156,7 @@ export const POST: RequestHandler = async (event) => {
   }
 
   // clone
-  const session = requireCap(event, 'jobs:create');
+  const session = requireCap(event, 'jobs:launch:admin');
   await assertNotSuspended(session.userId);
   const now = new Date();
   const displayId = await nextDisplayId();
@@ -176,6 +174,10 @@ export const POST: RequestHandler = async (event) => {
       image_digest: job.image_digest,
       owner_discord_user_id: session.userId,
       guild_id: job.guild_id,
+      project: job.project,
+      origin: 'ADMIN_WEB',
+      environment: 'development',
+      official: false,
       state: 'VALIDATING',
       state_machine: 'v1',
       priority: job.priority,

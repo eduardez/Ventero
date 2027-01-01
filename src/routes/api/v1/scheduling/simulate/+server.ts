@@ -37,8 +37,8 @@ const bodySchema = z
 export const POST: RequestHandler = async (event) => {
   const session = resolveSession(event);
   if (!session) throw error(401, 'Authentication required');
-  if (!hasCapability(session.role, 'jobs:create')) {
-    throw error(403, 'Missing capability: jobs:create');
+  if (!hasCapability(session.role, 'jobs:read:own') && !hasCapability(session.role, 'jobs:launch:admin')) {
+    throw error(403, 'Missing capability: jobs:read:own or jobs:launch:admin');
   }
 
   let raw: unknown;

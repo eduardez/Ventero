@@ -16,6 +16,7 @@ import {
 } from '$lib/schemas/domain';
 import { parseManifest, resolveRuntimeImage, RUNTIME_CATALOG } from '$lib/server/jobs/manifest';
 import { createSession, deleteSessionsForUser, getSession } from '$lib/server/auth/session';
+import { devAdminEnabled } from '$lib/server/auth/dev-admin';
 
 describe('job state machine', () => {
   it('allows only declared transitions', () => {
@@ -130,10 +131,15 @@ describe('RBAC capability matrix', () => {
     expect(ROLE_CAPABILITIES.admin).toContain('jobs:approve');
     expect(ROLE_CAPABILITIES.outsider).toEqual([]);
   });
-  it('reviewer cannot write config or manage users', () => {
+  it('reviewer is read-only oversight: no config, users, approve, dispatch or launch', () => {
     expect(ROLE_CAPABILITIES.reviewer).not.toContain('config:write');
     expect(ROLE_CAPABILITIES.reviewer).not.toContain('users:manage');
-    expect(ROLE_CAPABILITIES.reviewer).toContain('jobs:approve');
+    expect(ROLE_CAPABILITIES.reviewer).not.toContain('jobs:approve');
+    expect(ROLE_CAPABILITIES.reviewer).not.toContain('jobs:launch:admin');
+    expect(ROLE_CAPABILITIES.reviewer).not.toContain('jobs:create');
+    expect(ROLE_CAPABILITIES.reviewer).not.toContain('jobs:retry:any');
+    expect(ROLE_CAPABILITIES.reviewer).toContain('jobs:read:any');
+    expect(ROLE_CAPABILITIES.reviewer).toContain('audit:read');
   });
   it('only admin holds jobs:launch:admin (experimental launch is admin-only)', () => {
     expect(ROLE_CAPABILITIES.admin).toContain('jobs:launch:admin');
@@ -141,20 +147,33 @@ describe('RBAC capability matrix', () => {
     expect(ROLE_CAPABILITIES.researcher).not.toContain('jobs:launch:admin');
     expect(ROLE_CAPABILITIES.outsider).not.toContain('jobs:launch:admin');
   });
-  it('researcher creates and reads own but not any', () => {
-    expect(ROLE_CAPABILITIES.researcher).toContain('jobs:create');
-    expect(ROLE_CAPABILITIES.researcher).not.toContain('jobs:read:any');
+  it('researcher reads own only and holds no web/API launch, approve, dispatch, retry or clone capability', () => {
+    expect(ROLE_CAPABILITIES.researcher).toEqual(['jobs:read:own']);
+    for (const cap of [
+      'jobs:create',
+      'jobs:launch:admin',
+      'jobs:approve',
+      'jobs:retry:any',
+      'jobs:cancel:own',
+      'jobs:cancel:any',
+      'jobs:read:any',
+      'config:write',
+    ] as const) {
+      expect(ROLE_CAPABILITIES.researcher).not.toContain(cap);
+    }
   });
 });
 
 describe('dev auto-admin gate', () => {
-  it('enables auto-admin only when Discord credentials are absent', async () => {
-    const { devAdminEnabled } = await import('$lib/server/auth/dev-admin');
-    const keys = ['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_GUILD_ID'] as const;
+  it('enables auto-admin only in development without Discord credentials', () => {
+    const keys = ['APP_ENV', 'NODE_ENV', 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_GUILD_ID'] as const;
     const saved = keys.map((k) => process.env[k]);
     try {
       for (const k of keys) delete process.env[k];
       expect(devAdminEnabled()).toBe(true);
+      expect(devAdminEnabled({ APP_ENV: 'production' })).toBe(false);
+      expect(devAdminEnabled({ NODE_ENV: 'production' })).toBe(false);
+      expect(devAdminEnabled({ APP_ENV: 'development', NODE_ENV: 'production' })).toBe(true);
       process.env.DISCORD_CLIENT_ID = 'id';
       process.env.DISCORD_CLIENT_SECRET = 'secret';
       process.env.DISCORD_GUILD_ID = 'guild';

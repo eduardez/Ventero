@@ -148,6 +148,22 @@ async function main() {
         image: 'pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime',
         image_digest: 'sha256:2b59b1b91885677814f78be1f8df48a25d5dc952eb6580eaecfefca510f9afd3',
       },
+      // DEV fixture template for the Discord research flow: short deterministic smoke.
+      {
+        name: 'smoke-v1',
+        version: '1.0.0',
+        params_schema: {
+          type: 'object',
+          properties: {
+            seed: { type: 'integer', minimum: 1, maximum: 2147483647, default: 42 },
+            epochs: { type: 'integer', minimum: 1, maximum: 3, default: 1 },
+            synthetic: { type: 'boolean', default: true },
+          },
+          additionalProperties: false,
+        },
+        image: 'pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime',
+        image_digest: 'sha256:2b59b1b91885677814f78be1f8df48a25d5dc952eb6580eaecfefca510f9afd3',
+      },
     ];
     for (const t of templates) {
       await client.query(
@@ -158,6 +174,28 @@ async function main() {
         [t.name, t.version, JSON.stringify(t.params_schema), t.image, t.image_digest]
       );
     }
+    // Operational Discord policy: fixture project `demo` and submissions enabled.
+    await client.query(
+      `INSERT INTO config_revisions (config_key, value, version, applied_by)
+       SELECT k, v, '1', 'seed' FROM (VALUES
+         ('discord.projects', $1::jsonb),
+         ('discord.submissions', '{"enabled":true}'::jsonb)
+       ) AS seed(k, v)
+       WHERE NOT EXISTS (
+         SELECT 1 FROM config_revisions c WHERE c.config_key = seed.k
+       )`,
+      [JSON.stringify({
+        projects: [{
+          id: 'demo',
+          templates: ['smoke-v1'],
+          datasets: ['synthetic-v1'],
+          allowedRoles: ['researcher', 'admin'],
+          allowedChannelIds: [],
+          maxActiveJobs: 2,
+          maxRuntimeMinutes: 5,
+        }],
+      })]
+    );
     await client.query('COMMIT');
     console.log(`seeded ${workers.length} workers, ${principals.length} principals, ${templates.length} templates`);
   } catch (err) {

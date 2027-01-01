@@ -28,8 +28,17 @@ producción.
 - Secretos externos: `cervantes-compute-db`, `cervantes-compute-secrets`,
   `cervantes-compute-node-ca` (CA interna de nodos).
 - NetworkPolicies restringen ingress a ingress-nginx/monitoring y egress a DNS,
-  Postgres y ClearML.
+  Postgres y ClearML. No hay egress HTTPS a Discord.
 - `serviceMonitor.enabled=false` por defecto.
+- Discord en producción está bloqueado por diseño: `discordBotConfig()` y
+  `discordRegistrationAllowlist()` rechazan `APP_ENV=production` (`404`/`403`),
+  las sumisiones exigen simulación (prohibida en producción) y
+  `/api/v1/discord/health` reporta `production_ready: false`. El chart tampoco
+  inyecta `DISCORD_INTERACTIONS_ENABLED`, `DISCORD_PUBLIC_KEY`,
+  `DISCORD_BOT_TOKEN`, `DISCORD_ALLOWED_CHANNEL_IDS`,
+  `DISCORD_SUBMISSIONS_ENABLED` ni IDs de roles. Un piloto requiere ADR,
+  política `official`/plantillas, secretos, egress a Discord y pruebas antes de
+  habilitar el endpoint.
 
 Validación local sin aplicar:
 
@@ -48,6 +57,7 @@ helm template cervantes-compute deploy/helm/cervantes-compute
 | `SIMULATION_STEP_MS` | Retardo entre pasos simulados (0–60000) |
 | `VENTERO_DISABLE_SCHEDULER` | `1` desactiva pg-boss runtime |
 | `VENTERO_MFA_SECRET` | Secreto base32 TOTP para lanzamiento admin |
-| `DISCORD_*` | OAuth2/roles; ausentes ⇒ auto-admin de desarrollo |
+| `DISCORD_CLIENT_ID/SECRET/GUILD_ID`, `DISCORD_ROLE_*` | OAuth2 y mapeo de roles; en producción su ausencia falla cerrado (sin auto-admin) |
+| `DISCORD_INTERACTIONS_ENABLED`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_ALLOWED_CHANNEL_IDS`, `DISCORD_SUBMISSIONS_ENABLED` | Interacciones firmadas y kill switch; solo DEV (`APP_ENV=development`) |
 | `CLEARML_API_*` | Backend de ejecución real; ausente ⇒ 503 fail-closed |
 | `MARITORNES_CA_KEY/CERT` | Material CA para certificados de nodos |

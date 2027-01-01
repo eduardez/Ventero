@@ -1556,6 +1556,109 @@
           }
         }
       }
+    },
+    "/api/v1/discord/interactions": {
+      "post": {
+        "summary": "Signed Discord HTTP interaction (DEV only)",
+        "description": "Ed25519 signature verified over X-Signature-Timestamp + raw body before JSON parsing. Returns PONG for type 1, ephemeral responses otherwise; deduplicates by application_id + interaction_id. Disabled (404) unless DEV and DISCORD_INTERACTIONS_ENABLED=true; invalid signature returns 401.",
+        "tags": [
+          "discord"
+        ],
+        "responses": {
+          "200": {
+            "description": "interaction response"
+          },
+          "400": {
+            "description": "invalid JSON or payload"
+          },
+          "401": {
+            "description": "invalid or stale signature, or application mismatch"
+          },
+          "404": {
+            "description": "interactions disabled or non-development"
+          },
+          "409": {
+            "description": "duplicate interaction still processing"
+          },
+          "503": {
+            "description": "interactions misconfigured"
+          }
+        }
+      }
+    },
+    "/api/v1/discord/health": {
+      "get": {
+        "summary": "Discord integration readiness snapshot",
+        "description": "Admin/config:read snapshot of OAuth, interaction, simulation and allowlist config. Never returns secrets; production_ready is always false until a pilot ADR is accepted.",
+        "tags": [
+          "discord"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "readiness snapshot"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          }
+        }
+      }
+    },
+    "/api/v1/discord/config": {
+      "put": {
+        "summary": "Toggle Discord research submissions kill switch",
+        "description": "Admin/config:write + same-origin. Persists config revision discord.submissions; submit/preview/confirm read it server-side.",
+        "tags": [
+          "discord"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "submissions_enabled"
+                ],
+                "properties": {
+                  "submissions_enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "updated switch"
+          },
+          "400": {
+            "description": "invalid JSON"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          },
+          "422": {
+            "description": "invalid body"
+          }
+        }
+      }
     }
   }
 }

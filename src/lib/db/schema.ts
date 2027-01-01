@@ -58,6 +58,7 @@ export const jobs = pgTable('jobs', {
   id: uuid('id').primaryKey().defaultRandom(),
   display_id: text('display_id').notNull().unique(),
   repo: text('repo').notNull(),
+  project: text('project').notNull().default('demo'),
   commit_sha: text('commit_sha').notNull(),
   manifest_json: text('manifest_json').notNull().default('{}'),
   manifest_hash: text('manifest_hash').notNull(),
@@ -75,6 +76,8 @@ export const jobs = pgTable('jobs', {
   assigned_worker_id: text('assigned_worker_id'),
   idempotency_key: text('idempotency_key').unique(),
   origin: text('origin').notNull().default('ADMIN_WEB'),
+  environment: text('environment').notNull().default('development'),
+  official: boolean('official').notNull().default(false),
   resources: jsonb('resources').notNull().default({}),
   vram_gb_required: integer('vram_gb_required').notNull().default(0),
   needs_bf16: boolean('needs_bf16').notNull().default(false),
@@ -293,4 +296,92 @@ export const outbox = pgTable(
     processed_at: timestamp('processed_at', { withTimezone: true }),
   },
   (table) => [index('outbox_unprocessed_idx').on(table.processed_at).where(sql`${table.processed_at} is null`)],
+);
+
+// Discord HTTP interactions — dedup per application+interaction ID, cached response.
+export const discordInteractions = pgTable(
+  'discord_interactions',
+  {
+    application_id: text('application_id').notNull(),
+    interaction_id: text('interaction_id').notNull(),
+    guild_id: text('guild_id'),
+    channel_id: text('channel_id'),
+    interaction_type: integer('interaction_type').notNull(),
+    user_id: text('user_id'),
+    status: text('status').notNull().default('processing'),
+    response: jsonb('response'),
+    received_at: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    completed_at: timestamp('completed_at', { withTimezone: true }),
+  },
+  (table) => [uniqueIndex('discord_interactions_app_interaction_unique').on(table.application_id, table.interaction_id)],
+);
+
+// Discord components (buttons/modals) — single-use, expiring, bound to actor/guild/channel/version.
+export const discordComponents = pgTable(
+  'discord_components',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    action: text('action').notNull(),
+    actor_id: text('actor_id').notNull(),
+    guild_id: text('guild_id').notNull(),
+    channel_id: text('channel_id').notNull(),
+    project: text('project').notNull(),
+    version: text('version').notNull(),
+    payload: jsonb('payload').notNull().default({}),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumed_at: timestamp('consumed_at', { withTimezone: true }),
+    consumed_by_interaction: text('consumed_by_interaction'),
+  },
+  (table) => [index('discord_components_lookup_idx').on(table.actor_id, table.action)],
+);
+
+// Discord submissions — one row per logical submission (actor+component+payload).
+export const discordSubmissions = pgTable(
+  'discord_submissions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actor_id: text('actor_id').notNull(),
+    guild_id: text('guild_id').notNull(),
+    channel_id: text('channel_id').notNull(),
+    project: text('project').notNull(),
+    template: text('template').notNull(),
+    template_version: text('template_version').notNull(),
+    summary_hash: text('summary_hash').notNull(),
+    state: text('state').notNull().default('previewed'),
+    job_id: uuid('job_id'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('discord_submissions_actor_idx').on(table.actor_id, table.state),
+    index('discord_submissions_job_idx').on(table.job_id),
+  ],
+);
+
+// Discord explicit allowlist registrations (future pilot readiness).
+export const discordGuildRegistrations = pgTable(
+  'discord_guild_registrations',
+  {
+    guild_id: text('guild_id').primaryKey(),
+    application_id: text('application_id').notNull(),
+    channel_ids: jsonb('channel_ids').notNull().default([]),
+    enabled: boolean('enabled').notNull().default(false),
+    registered_by: text('registered_by').notNull(),
+    registered_at: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+);
+
+// Discord managed command registration snapshots for safe rollback.
+export const discordCommandRegistry = pgTable(
+  'discord_command_registry',
+  {
+    application_id: text('application_id').notNull(),
+    guild_id: text('guild_id').notNull(),
+    previous: jsonb('previous').notNull().default([]),
+    managed: jsonb('managed').notNull().default([]),
+    applied_at: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+    applied_by: text('applied_by').notNull(),
+  },
+  (table) => [uniqueIndex('discord_command_registry_app_guild_unique').on(table.application_id, table.guild_id)],
 );

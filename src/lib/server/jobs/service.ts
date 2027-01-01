@@ -41,6 +41,10 @@ export interface JobView {
   display_id: string;
   state: JobState;
   owner: string;
+  project: string;
+  origin: string;
+  environment: string;
+  official: boolean;
   repo: string;
   commit_sha: string;
   kind: string;
@@ -63,6 +67,10 @@ export function jobView(row: JobRow): JobView {
     display_id: row.display_id,
     state: row.state as JobState,
     owner: row.owner_discord_user_id,
+    project: row.project,
+    origin: row.origin,
+    environment: row.environment,
+    official: row.official,
     repo: row.repo,
     commit_sha: row.commit_sha,
     kind: row.kind,
@@ -483,14 +491,10 @@ export async function nextDisplayId(): Promise<string> {
   return `CL-${String(Number(row?.value ?? 0) + 1).padStart(6, '0')}`;
 }
 
-/** Retry gate: owners may retry their own job; non-owners need jobs:retry:any. */
+/** Retry gate: web/API retry is admin-only (`jobs:retry:any`). */
 export function requireJobRetry(
   event: Parameters<ReturnType<typeof requireCapability>>[0],
-  ownerId: string
+  _ownerId: string
 ): Session {
-  const session = resolveSession(event);
-  if (!session) throw error(401, 'Authentication required');
-  if (session.userId === ownerId) return session;
-  if (hasCapability(session.role, 'jobs:retry:any')) return session;
-  throw error(403, 'Missing capability: jobs:retry:any');
+  return requireCapability('jobs:retry:any')(event);
 }

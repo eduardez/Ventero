@@ -14,14 +14,21 @@ import { principals } from '$lib/db/schema';
 import {
   completeDiscordOAuth,
   DiscordOAuthError,
+  OAUTH_STATE_COOKIE,
   createSession,
   serializeSessionCookie,
+  safeEqual,
 } from '$lib/server/auth';
 
 export const GET: RequestHandler = async (event) => {
   const code = event.url.searchParams.get('code');
   const state = event.url.searchParams.get('state');
+  const browserState = event.cookies.get(OAUTH_STATE_COOKIE);
+  event.cookies.delete(OAUTH_STATE_COOKIE, { path: '/api/v1/auth' });
   if (!code || !state) throw error(400, 'missing code or state');
+  if (!browserState || !safeEqual(browserState, state)) {
+    throw error(400, 'OAuth state does not match this browser session');
+  }
 
   let principal;
   try {

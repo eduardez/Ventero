@@ -133,22 +133,19 @@ export const ROLES = ['admin', 'reviewer', 'researcher', 'outsider'] as const;
 export const roleSchema = z.enum(ROLES);
 export type Role = z.infer<typeof roleSchema>;
 
+/**
+ * Web/API capability matrix (fail-closed). Discord research submissions go
+ * through their own service boundary; researchers and reviewers cannot create,
+ * approve, dispatch, retry or clone jobs from the dashboard or API.
+ */
 export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
   admin: [...CAPABILITIES],
   reviewer: [
     'jobs:read:any',
-    'jobs:approve',
     'workers:read',
     'queue:read',
     'audit:read',
-    'jobs:cancel:any',
   ],
-  researcher: [
-    'jobs:create',
-    'jobs:read:own',
-    'jobs:cancel:own',
-    'workers:read',
-    'queue:read',
-  ],
+  researcher: ['jobs:read:own'],
   outsider: [],
 };

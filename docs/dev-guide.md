@@ -15,9 +15,14 @@ make db:seed
 bun run dev
 ```
 
-Sin credenciales Discord, la app entra como admin de desarrollo (`/login`
-redirige a `/overview`). Para probar el login OAuth real, configura
-`DISCORD_CLIENT_ID/SECRET/GUILD_ID` y levanta con `APP_ENV=production`.
+Sin credenciales Discord en desarrollo, la app entra como admin de desarrollo
+(`/login` redirige a `/overview`). Ese fallback está deshabilitado con
+`APP_ENV=production` (o `NODE_ENV=production` si `APP_ENV` no está definido).
+Para probar el login OAuth2, configura `DISCORD_CLIENT_ID/SECRET/GUILD_ID` y
+`DISCORD_ROLE_*`; mantén `APP_ENV=development` para el flujo DEV. Las
+interacciones firmadas `/ventero` y el registro de comandos son exclusivamente
+DEV (`docs/discord/instalacion-dev.md`); producción sigue cerrada hasta el ADR
+de piloto.
 
 ## Modo simulación
 

@@ -5,6 +5,7 @@
  -->
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { page } from '$app/state';
   import { api, asArray } from '$lib/api';
   import PageHeader from '$lib/components/aspa/page-header.svelte';
   import Table from '$lib/components/ui/table.svelte';
@@ -18,6 +19,7 @@
   import Tabs from '$lib/components/ui/tabs.svelte';
   import { toast } from '$lib/components/ui/toast.svelte';
 
+  const isAdmin = $derived(page.data.user?.role === 'admin');
   const queryClient = useQueryClient();
   const jobsQuery = createQuery(() => ({
     queryKey: ['jobs'],
@@ -140,7 +142,7 @@
     <span>{filtered.length} / {jobs.length} jobs</span>
   {/snippet}
   {#snippet actions()}
-    <Button href="/jobs/new">Create job</Button>
+    {#if isAdmin}<Button href="/jobs/new">Create job</Button>{/if}
   {/snippet}
 </PageHeader>
 
@@ -158,7 +160,7 @@
   <div class="surface-card h-40 animate-pulse"></div>
 {:else if filtered.length === 0}
   <Empty title="No jobs match" description="Create a job or clear filters." icon="jobs">
-    {#snippet action()}<Button size="sm" href="/jobs/new">Create job</Button>{/snippet}
+    {#snippet action()}{#if isAdmin}<Button size="sm" href="/jobs/new">Create job</Button>{/if}{/snippet}
   </Empty>
 {:else}
   <Table>
@@ -268,20 +270,22 @@
         {#if selectedState === 'VALIDATING'}
           <Button size="sm" variant="outline" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'validate' })}>Validate</Button>
         {/if}
-        {#if selectedState === 'PENDING_REVIEW'}
-          <Button size="sm" variant="outline" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'approve' })}>Approve &amp; dispatch</Button>
-          <Button size="sm" variant="outline" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'reject' })}>Reject</Button>
+        {#if isAdmin}
+          {#if selectedState === 'PENDING_REVIEW'}
+            <Button size="sm" variant="outline" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'approve' })}>Approve &amp; dispatch</Button>
+            <Button size="sm" variant="outline" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'reject' })}>Reject</Button>
+          {/if}
+          {#if dispatchableStates.includes(selectedState)}
+            <Button size="sm" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'dispatch' })}>Dispatch</Button>
+          {/if}
+          {#if retryableStates.includes(selectedState)}
+            <Button size="sm" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'retry' })}>Retry</Button>
+          {/if}
+          {#if cancelableStates.includes(selectedState)}
+            <Button size="sm" variant="destructive" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'cancel' })}>Cancel job</Button>
+          {/if}
+          <Button size="sm" variant="ghost" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'clone' })}>Clone</Button>
         {/if}
-        {#if dispatchableStates.includes(selectedState)}
-          <Button size="sm" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'dispatch' })}>Dispatch</Button>
-        {/if}
-        {#if retryableStates.includes(selectedState)}
-          <Button size="sm" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'retry' })}>Retry</Button>
-        {/if}
-        {#if cancelableStates.includes(selectedState)}
-          <Button size="sm" variant="destructive" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'cancel' })}>Cancel job</Button>
-        {/if}
-        <Button size="sm" variant="ghost" disabled={actionMutation.isPending} onclick={() => actionMutation.mutate({ id: currentId, action: 'clone' })}>Clone</Button>
       {/if}
     </div>
   {/if}

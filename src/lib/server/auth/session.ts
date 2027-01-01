@@ -14,6 +14,9 @@ export interface Principal {
   userId: string;
   username: string;
   role: Role;
+  /** Every mapped entitlement, highest first. Absent for legacy dev sessions. */
+  roles?: Role[];
+  roleIds?: string[];
   guildId: string;
 }
 

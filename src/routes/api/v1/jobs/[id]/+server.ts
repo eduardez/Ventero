@@ -13,7 +13,8 @@ import { z } from 'zod';
 import { db } from '$lib/server/db';
 import { jobAttempts, jobEvents } from '$lib/db/schema';
 import { canTransition, type JobState } from '$lib/schemas/domain';
-import { releaseJobResources } from '$lib/server/simulation';
+import { releaseJobResources, scheduleSimulation } from '$lib/server/simulation';
+import { simulationEnabled } from '$lib/server/execution/mode';
 import { assertNotSuspended } from '$lib/server/auth';
 import {
   assertDispatchable,
@@ -110,16 +111,17 @@ export const PATCH: RequestHandler = async (event) => {
     const session = requireAnyOrOwn(event, 'jobs:cancel:any', 'jobs:cancel:own', job.owner_discord_user_id);
     await assertNotSuspended(session.userId);
     const current = job.state as JobState;
-    let updated = job;
-    if (['RUNNING', 'STARTING', 'QUEUED'].includes(current) && canTransition(current, 'CANCELLING')) {
-      updated = await transitionJob(job, 'CANCELLING', { actor: session.userId, eventType: 'job.cancel' });
-    } else {
-      updated = await transitionJob(job, 'CANCELLED', { actor: session.userId, eventType: 'job.cancel' });
+    if (current === 'CANCELLED' || current === 'CANCELLING') {
+      return json({ job: jobView(job), state: job.state });
     }
+    if (['RUNNING', 'STARTING', 'QUEUED'].includes(current)) {
+      // Stays CANCELLING until the executor acknowledges; resources release then.
+      const pending = await transitionJob(job, 'CANCELLING', { actor: session.userId, eventType: 'job.cancel' });
+      if (simulationEnabled()) scheduleSimulation(job.id);
+      return json({ job: jobView(pending), state: pending.state });
+    }
+    const updated = await transitionJob(job, 'CANCELLED', { actor: session.userId, eventType: 'job.cancel' });
     await releaseJobResources(job.id, 'cancelled');
-    if (updated.state === 'CANCELLING') {
-      updated = await transitionJob(updated, 'CANCELLED', { actor: session.userId, eventType: 'job.cancelled' });
-    }
     return json({ job: jobView(updated), state: updated.state });
   }
 

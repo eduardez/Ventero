@@ -9,10 +9,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ROLES, type Role } from '$lib/schemas/domain';
 import type { Principal } from './session';
+import { DiscordConfigError, discordOAuthConfig, resolveEntitlements } from '$lib/server/discord/config';
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
 const DISCORD_AUTH_URL = 'https://discord.com/oauth2/authorize';
 const PENDING_TTL_MS = 10 * 60 * 1000;
+export const OAUTH_STATE_COOKIE = 'ventero_oauth_state';
 
 export class DiscordOAuthError extends Error {
   constructor(
@@ -22,14 +24,6 @@ export class DiscordOAuthError extends Error {
     super(message);
     this.name = 'DiscordOAuthError';
   }
-}
-
-interface DiscordOAuthConfig {
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-  guildId: string;
-  roleMap: Record<string, Role>;
 }
 
 interface PendingOAuth {
@@ -43,23 +37,13 @@ const globalStore = globalThis as unknown as {
 };
 const pending: Map<string, PendingOAuth> = (globalStore.__venteroPendingOAuth ??= new Map());
 
-function getConfig(): DiscordOAuthConfig {
-  const clientId = process.env.DISCORD_CLIENT_ID || '';
-  const clientSecret = process.env.DISCORD_CLIENT_SECRET || '';
-  const redirectUri =
-    process.env.DISCORD_OAUTH_REDIRECT_URI || 'http://localhost:5173/api/v1/auth/callback';
-  const guildId = process.env.DISCORD_GUILD_ID || '';
-  if (!clientId || !clientSecret || !guildId) {
-    throw new DiscordOAuthError('Discord OAuth2 is not configured', 503);
+function getConfig() {
+  try {
+    return discordOAuthConfig();
+  } catch (e) {
+    if (e instanceof DiscordConfigError) throw new DiscordOAuthError(e.message, e.status);
+    throw e;
   }
-  const roleMap: Record<string, Role> = {};
-  const add = (env: string | undefined, role: Role) => {
-    if (env) roleMap[env] = role;
-  };
-  add(process.env.DISCORD_ROLE_ADMIN, 'admin');
-  add(process.env.DISCORD_ROLE_REVIEWER, 'reviewer');
-  add(process.env.DISCORD_ROLE_RESEARCHER, 'researcher');
-  return { clientId, clientSecret, redirectUri, guildId, roleMap };
 }
 
 function base64Url(buf: Buffer): string {
@@ -107,11 +91,9 @@ export function beginDiscordOAuth(): {
 }
 
 function mapRoles(roleIds: string[], roleMap: Record<string, Role>): Role {
-  // Highest privilege wins when multiple mapped roles are present.
-  const order: Role[] = ['admin', 'reviewer', 'researcher', 'outsider'];
-  const mapped = new Set(roleIds.map((id) => roleMap[id]).filter((r): r is Role => !!r));
-  for (const role of order) if (mapped.has(role)) return role;
-  return 'outsider';
+  // Highest privilege wins for the session role; every mapped entitlement is
+  // preserved in `roles` on the principal.
+  return resolveEntitlements(roleIds, roleMap).primary;
 }
 
 export function resolveDiscordRole(roleIds: string[]): Role {
@@ -174,11 +156,14 @@ export async function completeDiscordOAuth(
   const member = (await memberRes.json()) as { roles?: string[] };
   const roleIds = Array.isArray(member.roles) ? member.roles : [];
   if (!ROLES.length) throw new DiscordOAuthError('No roles configured', 500);
+  const entitlements = resolveEntitlements(roleIds, config.roleMap);
 
   return {
     userId: user.id,
     username: user.username || user.id,
-    role: mapRoles(roleIds, config.roleMap),
+    role: entitlements.primary,
+    roles: entitlements.roles,
+    roleIds,
     guildId: config.guildId,
   };
 }

@@ -1,36 +1,27 @@
 /**
  * File: src/lib/server/simulation-policy.ts
  * Purpose: Pure guards/helpers for the explicit development simulation backend.
- *          Simulation is opt-in (SIMULATION_MODE=true), forbidden when
- *          APP_ENV=production, and never silently replaces ClearML in production.
- * Backlinks: src/lib/server/simulation.ts, src/lib/server/jobs/service.ts, tests/simulation.test.ts
+ *          Simulation is opt-in (VENTERO_EXECUTION_MODE=simulation or legacy
+ *          SIMULATION_MODE=true), forbidden in production, and never silently
+ *          replaces ClearML.
+ * Backlinks: src/lib/server/execution/mode.ts, src/lib/server/simulation.ts,
+ *            src/lib/server/jobs/service.ts, tests/simulation.test.ts
+ * Last: 2027-01-01
  */
+
+import { executionMode, simulationEnabled } from './execution/mode';
 
 export const SIMULATION_STEP_DEFAULT_MS = 500;
 
 export type SimulationOutcome = 'COMPLETED' | 'FAILED' | 'TIMED_OUT';
 
 export function simulationModeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const value = (env.SIMULATION_MODE ?? '').trim().toLowerCase();
-  return value === '1' || value === 'true' || value === 'yes' || value === 'on';
+  return simulationEnabled(env);
 }
 
 /** Throws when simulation is enabled in a production environment. */
 export function assertSimulationAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (!simulationModeEnabled(env)) return false;
-  const appEnv = (env.APP_ENV ?? '').trim().toLowerCase();
-  const nodeEnv = (env.NODE_ENV ?? '').trim().toLowerCase();
-  // Compose sets NODE_ENV=production with APP_ENV=development, so APP_ENV wins
-  // when present; a raw production image without APP_ENV still refuses simulation.
-  const isProduction = appEnv ? appEnv === 'production' : nodeEnv === 'production';
-  if (isProduction) {
-    throw new Error(
-      appEnv === 'production'
-        ? 'SIMULATION_MODE is forbidden when APP_ENV=production'
-        : 'SIMULATION_MODE is forbidden when NODE_ENV=production'
-    );
-  }
-  return true;
+  return executionMode(env) === 'simulation';
 }
 
 export function simulationStepMs(env: NodeJS.ProcessEnv = process.env): number {

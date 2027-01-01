@@ -18,9 +18,15 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node scripts/seed-db.js",
+    "discord:doctor": "bun scripts/discord/doctor.ts",
+    "discord:commands:plan": "bun scripts/discord/commands.ts plan",
+    "discord:commands:apply": "bun scripts/discord/commands.ts apply --apply",
+    "discord:commands:list": "bun scripts/discord/commands.ts list",
+    "discord:commands:rollback": "bun scripts/discord/commands.ts rollback --apply",
     "db:studio": "drizzle-kit studio",
     "lint:types": "tsc --noEmit",
-    "prepare": "husky install || true"
+    "prepare": "husky install || true",
+    "discord:identity": "bun scripts/discord/commands.ts identity"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",

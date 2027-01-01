@@ -20,8 +20,9 @@ Estados: `[x]` implementado y verificado localmente, `[ ]` pendiente.
 ## P1 — Endurecimiento y operación
 
 - [ ] Sesiones persistentes en PostgreSQL (hoy en memoria, un proceso).
-- [ ] OAuth2 Discord real y mapeo de roles por guild (no contactado aún).
-- [ ] Integración GitHub App para resolver commit/ref reales.
+- [x] OAuth2 Discord y mapeo de roles por guild implementados y probados offline en DEV; interacciones/registro solo DEV. Falta piloto real y política de producción.
+- [ ] Integración GitHub App para resolver commit/ref reales (adaptador pendiente).
+- [ ] Política y ADR de producción para Discord (interacciones, canales, roles, secretos, egress HTTPS, plantillas `official` y dispatch real).
 - [ ] MFA TOTP obligatoria en producción con `VENTERO_MFA_SECRET`.
 - [ ] Worker discovery contra ClearML en producción con tolerancia a fallos y backoff.
 - [ ] Cuotas por usuario persistidas y aplicadas en admisión.

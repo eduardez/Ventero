@@ -2,11 +2,11 @@
  * File: src/routes/api/v1/jobs/+server.ts
  * Purpose: Jobs collection API — GET list (RBAC-filtered, state/owner/limit),
  *          POST admin launch (`jobs:launch:admin` + MFA + Origin + Idempotency-Key)
- *          or contributor submit with strict manifest validation (and dry-run),
- *          PATCH state transition guarded by the domain state machine.
+ *          or dry-run manifest validation, PATCH state transition guarded by the
+ *          domain state machine. Web/API launches are administrative tests only.
  * Backlinks: src/lib/server/jobs/service.ts, src/lib/server/jobs/manifest.ts,
  *            src/lib/schemas/domain.ts, src/lib/db/schema.ts
- * Last: 2025-12-30
+ * Last: 2027-01-01
  */
 
 import { error, json } from '@sveltejs/kit';
@@ -25,8 +25,6 @@ import {
 } from '$lib/server/jobs/manifest';
 import {
   jobView,
-  nextDisplayId,
-  recordJobEvent,
   requireCap,
   requireJobListRead,
   transitionJob,
@@ -34,7 +32,6 @@ import {
 } from '$lib/server/jobs/service';
 import { admitJob, ADMIN_ORIGIN } from '$lib/server/jobs/admission';
 import { requireAdminMfa, requireSameOrigin } from '$lib/server/auth/mfa';
-import { resolveSession } from '$lib/server/auth';
 
 const createSchema = z.object({
   repo: z.string().min(3).max(200),
@@ -116,9 +113,13 @@ export const GET: RequestHandler = async (event) => {
   return json({ jobs: rows.map(jobView) });
 };
 
-/** POST /api/v1/jobs — create job (or dry-run validate) from a v1 manifest. */
+/**
+ * POST /api/v1/jobs — admin-only launch (or any authenticated admin dry-run).
+ * Researchers and reviewers get 403; Discord submissions use the signed
+ * interaction boundary instead.
+ */
 export const POST: RequestHandler = async (event) => {
-  const session = requireCap(event, 'jobs:create');
+  const session = requireCap(event, 'jobs:launch:admin');
   await assertNotSuspended(session.userId);
 
   let body: unknown;
@@ -190,53 +191,6 @@ export const POST: RequestHandler = async (event) => {
     throw error(422, `manifest invalid: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  // Admin direct launch (PR05): `jobs:launch:admin` + MFA + Origin + Idempotency-Key.
-  // Non-admin callers keep the contributor submit path (403 if they hold jobs:create only).
-  if (!input.dry_run) {
-    const session = resolveSession(event);
-    if (!session) throw error(401, 'Authentication required');
-    if (hasCapability(session.role, 'jobs:launch:admin')) {
-      requireSameOrigin(event);
-      requireAdminMfa(event);
-      const idem = event.request.headers.get('idempotency-key');
-      if (!idem) throw error(422, 'Idempotency-Key header required for admin launch');
-      const admitted = await admitJob(
-        {
-          repo: input.repo,
-          ref: input.ref,
-          commit_sha: input.commit_sha,
-          template: input.template,
-          manifest: merged,
-          priority: input.priority,
-          trust_profile: input.trust_profile,
-          max_runtime_minutes: input.max_runtime_minutes,
-          vram_gb_required: input.vram_gb_required,
-          needs_bf16: input.needs_bf16,
-          params: input.params,
-          dataset_key: input.dataset_key,
-        },
-        {
-          actor: session.userId,
-          role: session.role,
-          guildId: session.guildId,
-          idempotencyKey: idem,
-          origin: ADMIN_ORIGIN,
-        }
-      );
-      const status = admitted.replayed ? 200 : 201;
-      return json(
-        {
-          job_id: admitted.row.id,
-          display_id: admitted.row.display_id,
-          state: admitted.row.state,
-          idempotent_replay: admitted.replayed,
-          job: jobView(admitted.row),
-        },
-        { status }
-      );
-    }
-  }
-
   if (input.dry_run) {
     return json({
       dry_run: true,
@@ -248,69 +202,55 @@ export const POST: RequestHandler = async (event) => {
       image_digest: parsedManifest.digest,
     });
   }
+  requireSameOrigin(event);
+  requireAdminMfa(event);
+  const idem = event.request.headers.get('idempotency-key');
+  if (!idem) throw error(422, 'Idempotency-Key header required for admin launch');
   if (parsedManifest.issues.length) {
     throw error(422, `manifest invalid: ${parsedManifest.issues.join('; ')}`);
   }
   if (input.image_digest && input.image_digest.trim() !== parsedManifest.digest) {
     throw error(422, 'image digest does not match resolved runtime');
   }
-
-  const m = parsedManifest.manifest;
-  const vram =
-    input.vram_gb_required ??
-    (typeof m.params.vram_gb_required === 'number' ? Math.trunc(m.params.vram_gb_required) : 4);
-  const needsBf16 = input.needs_bf16 ?? m.params.needs_bf16 === true;
-  const allowedTrust = ['TRUSTED_SMOKE', 'REVIEWED_RESEARCH', 'DEDICATED_SECURE'];
-  const trustProfile =
-    input.trust_profile && allowedTrust.includes(input.trust_profile)
-      ? input.trust_profile
-      : m.kind === 'smoke'
-        ? 'TRUSTED_SMOKE'
-        : 'REVIEWED_RESEARCH';
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + m.max_runtime_minutes * 60_000);
-  const displayId = await nextDisplayId();
-
-  const [row] = await db
-    .insert(jobs)
-    .values({
-      display_id: displayId,
+  const admitted = await admitJob(
+    {
       repo: input.repo,
-      commit_sha: input.commit_sha ?? input.ref,
-      manifest_json: JSON.stringify(m),
-      manifest_hash: parsedManifest.hash,
-      kind: m.kind,
-      trust_profile: trustProfile,
-      image: parsedManifest.image,
-      image_digest: parsedManifest.digest,
-      owner_discord_user_id: session.userId,
-      guild_id: session.guildId,
-      state: 'VALIDATING',
-      state_machine: 'v1',
+      ref: input.ref,
+      commit_sha: input.commit_sha,
+      template: input.template,
+      manifest: merged,
       priority: input.priority,
-      resources: m.resources,
-      vram_gb_required: vram,
-      needs_bf16: needsBf16,
-      created_at: now,
-      updated_at: now,
-      expires_at: expiresAt,
-      expires_at_exceeded: false,
-    })
-    .returning();
-
-  await recordJobEvent(
-    row.id,
-    'job.submitted',
-    { from_state: null, to_state: 'VALIDATING', manifest_hash: parsedManifest.hash },
-    session.userId
+      trust_profile: input.trust_profile,
+      max_runtime_minutes: input.max_runtime_minutes,
+      vram_gb_required: input.vram_gb_required,
+      needs_bf16: input.needs_bf16,
+      params: input.params,
+      dataset_key: input.dataset_key,
+    },
+    {
+      actor: session.userId,
+      role: session.role,
+      guildId: session.guildId,
+      idempotencyKey: idem,
+      origin: ADMIN_ORIGIN,
+      environment: 'development',
+      official: false,
+    }
   );
+  const status = admitted.replayed ? 200 : 201;
   return json(
-    { job_id: row.id, display_id: row.display_id, state: row.state, job: jobView(row) },
-    { status: 201 }
+    {
+      job_id: admitted.row.id,
+      display_id: admitted.row.display_id,
+      state: admitted.row.state,
+      idempotent_replay: admitted.replayed,
+      job: jobView(admitted.row),
+    },
+    { status }
   );
 };
 
-/** PATCH /api/v1/jobs — transition job state by job_id (ownership or privileged capability). */
+/** PATCH /api/v1/jobs — transition job state by job_id (privileged capability only). */
 export const PATCH: RequestHandler = async (event) => {
   let body: unknown;
   try {
@@ -328,14 +268,9 @@ export const PATCH: RequestHandler = async (event) => {
 
   const privileged =
     hasCapability(session.role, 'jobs:approve') || hasCapability(session.role, 'jobs:cancel:any');
-  if (session.userId !== job.owner_discord_user_id && !privileged) {
-    throw error(403, 'forbidden');
-  }
-  // Dispatch/review transitions must go through /jobs/[id]/approve, /retry, /dispatch.
-  if (
-    !privileged ||
-    ['APPROVED', 'WAITING_FOR_RESOURCES', 'QUEUED', 'STARTING', 'RUNNING'].includes(state)
-  ) {
+  if (!privileged) throw error(403, 'forbidden');
+  // Dispatch/review transitions must go through /jobs/[id]/[action].
+  if (['APPROVED', 'WAITING_FOR_RESOURCES', 'QUEUED', 'STARTING', 'RUNNING'].includes(state)) {
     throw error(409, 'use job actions endpoint for review/dispatch transitions');
   }
   if (!canTransition(job.state as never, state)) {

@@ -14,7 +14,7 @@ import { and, eq } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { db, type DbTransaction } from '$lib/server/db';
 import { auditEvents, jobEvents, jobs, reviews, templateVersions } from '$lib/db/schema';
-import { parseManifest } from '$lib/server/jobs/manifest';
+import { parseManifest, resolveRuntimeImage } from '$lib/server/jobs/manifest';
 import { nextDisplayId } from '$lib/server/jobs/service';
 import type { Role } from '$lib/schemas/domain';
 
@@ -32,6 +32,7 @@ export const ADMIN_ORIGIN = 'ADMIN_WEB';
 
 export interface AdmissionInput {
   repo: string;
+  project?: string;
   ref?: string;
   commit_sha?: string;
   template?: { name: string; version: string };
@@ -51,6 +52,9 @@ export interface AdmissionContext {
   guildId: string;
   idempotencyKey: string | null;
   origin?: string;
+  project?: string;
+  environment?: string;
+  official?: boolean;
 }
 
 export interface AdmissionResult {
@@ -99,7 +103,16 @@ export async function resolveAdmission(input: AdmissionInput) {
       .limit(1);
     if (!template) throw error(422, `unknown template ${input.template.name}@${input.template.version}`);
     if (!template.approved_at) throw error(422, 'template is not approved');
-    merged.image = template.name === 'golfo-v1' ? (merged.image ?? template.image) : template.image;
+    const pinned = resolveRuntimeImage(template.image, template.image_digest);
+    if (!merged.image) {
+      merged.image = pinned.alias;
+    } else {
+      const requested = resolveRuntimeImage(String(merged.image));
+      if (requested.digest !== pinned.digest) {
+        throw error(422, `runtime image does not match pinned template runtime: ${pinned.image}@${pinned.digest}`);
+      }
+      merged.image = requested.alias;
+    }
   }
   let parsed;
   try {
@@ -161,6 +174,7 @@ export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Pr
       .values({
         display_id: displayId,
         repo: input.repo,
+        project: input.project ?? ctx.project ?? 'demo',
         commit_sha: input.commit_sha?.trim() || input.ref?.trim() || 'main',
         manifest_json: JSON.stringify(manifestWithHash),
         manifest_hash: parsed.hash,
@@ -175,6 +189,8 @@ export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Pr
         priority: input.priority ?? 0,
         idempotency_key: ctx.idempotencyKey,
         origin: ctx.origin ?? ADMIN_ORIGIN,
+        environment: ctx.environment ?? 'development',
+        official: ctx.official ?? false,
         resources: m.resources,
         vram_gb_required: vram,
         needs_bf16: needsBf16,
@@ -224,6 +240,9 @@ export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Pr
       detail: {
         role: ctx.role,
         origin: ctx.origin ?? ADMIN_ORIGIN,
+        environment: ctx.environment ?? 'development',
+        official: ctx.official ?? false,
+        project: ctx.project ?? input.project ?? 'demo',
         marker,
         idempotency_key: ctx.idempotencyKey,
       },

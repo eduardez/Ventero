@@ -30,11 +30,13 @@
 | Nodo revocado sigue operando | Revocación en `node_credentials` ⇒ 401 en siguiente petición |
 | Escalada de privilegios | `ROLE_CAPABILITIES` central; `jobs:launch:admin` solo admin |
 | Simulación accidental en producción | `APP_ENV=production` + `SIMULATION_MODE=true` rechazado al iniciar |
+| Auto-admin accidental en producción | `devAdminEnabled()` exige entorno no production; producción sin OAuth falla cerrado |
+| Interacciones Discord en producción | `discordBotConfig()`/`discordRegistrationAllowlist()` exigen `APP_ENV=development`; sumisiones exigen simulación; `production_ready: false` |
 
 ## Riesgos aceptados en MVP
 
 - Aislamiento Docker insuficiente para código de terceros; perfiles altos
   requieren revisión humana (`docs/limitations.md`).
 - Sesiones en memoria si hay más de una réplica.
-- Auto-admin de desarrollo cuando faltan credenciales Discord (peligroso en
-  producción expuesta).
+- Auto-admin local solo en desarrollo cuando faltan credenciales Discord; en
+  producción está deshabilitado y la falta de OAuth falla cerrado.

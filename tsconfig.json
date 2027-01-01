@@ -4,7 +4,19 @@
     "strict": true,
     "noImplicitAny": false,
     "checkJs": false,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "$lib": ["./src/lib"],
+      "$lib/*": ["./src/lib/*"],
+      "$components": ["./src/lib/components"],
+      "$components/*": ["./src/lib/components/*"],
+      "$ui": ["./src/lib/components/ui"],
+      "$ui/*": ["./src/lib/components/ui/*"],
+      "$aspa": ["./src/lib/components/aspa"],
+      "$aspa/*": ["./src/lib/components/aspa/*"],
+      "$geist": ["./src/lib/components/geist"],
+      "$geist/*": ["./src/lib/components/geist/*"]
+    }
   },
   "include": ["src", ".svelte-kit/types/**/$types.d.ts"],
   "exclude": ["node_modules", "dist", "src/service-worker"]

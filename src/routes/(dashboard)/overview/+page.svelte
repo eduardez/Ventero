@@ -4,6 +4,7 @@
  -->
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import { page } from '$app/state';
   import { api, asArray } from '$lib/api';
   import PageHeader from '$lib/components/aspa/page-header.svelte';
   import Stat from '$lib/components/ui/stat.svelte';
@@ -12,6 +13,7 @@
   import Empty from '$lib/components/ui/empty.svelte';
   import StatusPill from '$lib/components/ui/status-pill.svelte';
 
+  const isAdmin = $derived(page.data.user?.role === 'admin');
   const workersQuery = createQuery(() => ({
     queryKey: ['workers'],
     queryFn: () => api('/api/v1/workers'),
@@ -126,8 +128,12 @@
         <Button variant="link" size="sm" href="/jobs">View all jobs</Button>
       </div>
       {#if jobs.length === 0}
-        <Empty title="No jobs yet" description="Create a job from the Jobs page to begin validation and review." icon="jobs">
-          {#snippet action()}<Button size="sm" href="/jobs/new">Create job</Button>{/snippet}
+        <Empty
+          title="No jobs yet"
+          description={isAdmin ? 'Create a job from the Jobs page to begin validation and review.' : 'Jobs appear here once an admin launches one or a Discord submission is confirmed.'}
+          icon="jobs"
+        >
+          {#snippet action()}{#if isAdmin}<Button size="sm" href="/jobs/new">Create job</Button>{/if}{/snippet}
         </Empty>
       {:else}
         <ul class="list-reset">

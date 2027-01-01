@@ -8,3 +8,4 @@
 export * from './auth/session';
 export * from './auth/discord';
 export * from './auth/rbac';
+export { safeEqual } from './discord/signature';
