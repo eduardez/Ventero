@@ -43,7 +43,15 @@ describe('Discord OAuth config', () => {
     ).toThrow(DiscordConfigError);
     expect(() =>
       discordOAuthConfig({ ...baseOAuth, DISCORD_OAUTH_REDIRECT_URI: 'http://example.com/cb' }),
-    ).toThrow(/HTTPS or localhost/);
+    ).toThrow(/HTTPS or local\/private HTTP/);
+    const devRedirect = 'http://100.118.73.36:5173/api/v1/auth/callback';
+    expect(
+      discordOAuthConfig({ ...baseOAuth, APP_ENV: 'development', DISCORD_OAUTH_REDIRECT_URI: devRedirect })
+        .redirectUri,
+    ).toBe(devRedirect);
+    expect(() =>
+      discordOAuthConfig({ ...baseOAuth, APP_ENV: 'production', DISCORD_OAUTH_REDIRECT_URI: devRedirect }),
+    ).toThrow(/HTTPS or local\/private HTTP/);
   });
 
   it('preserves every mapped entitlement, chooses highest privilege as primary', () => {

@@ -24,6 +24,24 @@ export class DiscordConfigError extends Error {
 const DECIMAL_ID_RE = /^[0-9]{10,25}$/;
 const HEX_KEY_RE = /^[0-9a-fA-F]{64}$/;
 
+function isLocalOrPrivateDevHost(hostname: string): boolean {
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1') {
+    return true;
+  }
+  const parts = hostname.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts;
+  return (
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
 export function isDecimalId(value: unknown): value is string {
   return typeof value === 'string' && DECIMAL_ID_RE.test(value);
 }
@@ -84,6 +102,7 @@ function parseRoleMap(env: NodeJS.ProcessEnv): Record<string, Role> {
 
 export function discordOAuthConfig(env: NodeJS.ProcessEnv = process.env): DiscordOAuthConfig {
   assertNoMixedEnvironment(env);
+  const appEnv = assertAppEnv(env);
   const clientId = (env.DISCORD_CLIENT_ID ?? '').trim();
   const clientSecret = (env.DISCORD_CLIENT_SECRET ?? '').trim();
   const guildId = (env.DISCORD_GUILD_ID ?? '').trim();
@@ -99,8 +118,10 @@ export function discordOAuthConfig(env: NodeJS.ProcessEnv = process.env): Discor
   } catch {
     throw new DiscordConfigError('DISCORD_OAUTH_REDIRECT_URI must be a valid URL');
   }
-  if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
-    throw new DiscordConfigError('DISCORD_OAUTH_REDIRECT_URI must be HTTPS or localhost');
+  const isLoopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]' || parsed.hostname === '::1';
+  const isDevHttp = appEnv === 'development' && parsed.protocol === 'http:' && (isLoopback || isLocalOrPrivateDevHost(parsed.hostname));
+  if (parsed.protocol !== 'https:' && !isDevHttp) {
+    throw new DiscordConfigError('DISCORD_OAUTH_REDIRECT_URI must be HTTPS or local/private HTTP in development');
   }
   return { clientId, clientSecret, redirectUri, guildId, roleMap: parseRoleMap(env) };
 }
