@@ -133,3 +133,21 @@ Authored files use a leading comment with path, purpose, and backlinks
 (`File:`, `Purpose:`, `Backlinks:`, `Last:`); update `Last:` when the role or
 behavior changes. Do not invent a second banner format. `drizzle/`,
 `node_modules/`, `.svelte-kit/`, `build/`, and lockfiles do not get headers.
+
+## Agent skills and orchestration
+
+- Project skills live under `.agents/skills/` (canonical) with symlinks in
+  `.claude/skills/` and versions pinned in `skills-lock.json`; repo-local skills
+  (`ventero-reliability`, `ventero-testing`, `ventero-ui`) are unchanged.
+  Installed: `verification-before-completion`, `iterate-until-verified`,
+  `domain-modeling`, `codebase-design`, `writing-for-agents`, `tdd`, `vite`,
+  `vitest`, `typescript-advanced-types`, `web-design-guidelines`,
+  `svelte-code-writer`, `svelte-core-bestpractices`,
+  `writing-clearly-and-concisely`.
+- Project agents: `.omp/agents/ventero-planner.md` (read-only plan),
+  `ventero-implementer.md` (scoped edits, narrow checks), `ventero-reviewer.md`
+  (read-only diff review). Inherited hard rules: `.omp/RULES.md`.
+- Flow: planner -> implementer -> independent reviewer -> main agent owns
+  integration and the final repo check. Agents never commit, push, or trigger
+  external effects.
+- Workflow detail, skill usage, and verification commands: `docs/agents.md`.
