@@ -14,6 +14,11 @@ Las pruebas con PostgreSQL se omiten limpiamente si la base no está accesible.
 | `tests/discord-interactions.test.ts` | PING firmado, aplicación incorrecta, guild/canal/rol inválidos fail-closed, deduplicación por interacción. |
 | `tests/discord-submit-simulation.test.ts` | Submit → preview, clic cruzado denegado, confirmar crea un único job DISCORD, replay no duplica, cancelación veraz. |
 | `tests/zero-executor.test.ts` | Matriz de capacidades, guiones de ruta 403/409, cancelación `RUNNING`→`CANCELLING`, sin mutación para no-admin. |
+| `tests/run-parse.test.ts` | Parser de referencias de PR aceptadas y rechazadas. |
+| `tests/run-policy.test.ts` | Política de admisión: PR abierto/no borrador, repo base, forks, perfil y artefacto aprobados, digest exacto. |
+| `tests/runs-format.test.ts` | Comentarios públicos sin IDs de Discord, métricas no inventadas, deltas solo con baseline comparable. |
+| `tests/runs-service.test.ts` | Slice offline con PostgreSQL: admite una vez, un job simulado, hilo/comentario únicos, duplicados, rerun enlazado, bloqueo por SHA/rol/artefacto, cancelación con evidencia, replay tras fallo de GitHub. |
+| `tests/clearml-cancel-mapping.test.ts` | `stopped` solo es `CANCELLED` si el job estaba en `CANCELLING`. |
 
 ## Ejecutar
 

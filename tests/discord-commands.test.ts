@@ -45,7 +45,7 @@ describe('guild command registration plan', () => {
 
   it('declares the full managed subcommand surface', () => {
     const names = MANAGED_COMMANDS[0]?.options?.map((o) => o.name) ?? [];
-    for (const sub of ['ping', 'whoami', 'templates', 'preview', 'help', 'jobs', 'status', 'cancel', 'results', 'submit']) {
+    for (const sub of ['ping', 'whoami', 'templates', 'preview', 'help', 'jobs', 'status', 'cancel', 'results', 'submit', 'run', 'rerun']) {
       expect(names).toContain(sub);
     }
   });

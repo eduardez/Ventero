@@ -27,9 +27,7 @@
     "/api/v1/health/live": {
       "get": {
         "summary": "Liveness probe",
-        "tags": [
-          "health"
-        ],
+        "tags": ["health"],
         "security": [
           {
             "sessionCookie": []
@@ -58,9 +56,7 @@
     "/api/v1/health/ready": {
       "get": {
         "summary": "Readiness probe (PostgreSQL)",
-        "tags": [
-          "health"
-        ],
+        "tags": ["health"],
         "security": [
           {
             "sessionCookie": []
@@ -89,9 +85,7 @@
     "/api/v1/auth/whoami": {
       "get": {
         "summary": "Current session principal",
-        "tags": [
-          "auth"
-        ],
+        "tags": ["auth"],
         "security": [
           {
             "sessionCookie": []
@@ -120,9 +114,7 @@
     "/api/v1/auth/logout": {
       "post": {
         "summary": "Destroy session",
-        "tags": [
-          "auth"
-        ],
+        "tags": ["auth"],
         "security": [
           {
             "sessionCookie": []
@@ -151,9 +143,7 @@
     "/api/v1/overview": {
       "get": {
         "summary": "Operational snapshot",
-        "tags": [
-          "overview"
-        ],
+        "tags": ["overview"],
         "security": [
           {
             "sessionCookie": []
@@ -182,9 +172,7 @@
     "/api/v1/workers": {
       "get": {
         "summary": "Worker inventory",
-        "tags": [
-          "workers"
-        ],
+        "tags": ["workers"],
         "security": [
           {
             "sessionCookie": []
@@ -213,9 +201,7 @@
     "/api/v1/jobs": {
       "get": {
         "summary": "List jobs",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -242,9 +228,7 @@
       },
       "post": {
         "summary": "Create job (VALIDATING) or dry-run validate",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -274,10 +258,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "repo",
-                  "project"
-                ],
+                "required": ["repo", "project"],
                 "properties": {
                   "repo": {
                     "type": "string",
@@ -315,9 +296,7 @@
       },
       "patch": {
         "summary": "Guarded state transition",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -346,9 +325,7 @@
     "/api/v1/jobs/{id}": {
       "get": {
         "summary": "Job detail with manifest, events, attempts",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -377,9 +354,7 @@
     "/api/v1/jobs/{id}/validate": {
       "post": {
         "summary": "Advance VALIDATING to PENDING_REVIEW",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -408,9 +383,7 @@
     "/api/v1/jobs/{id}/approve": {
       "post": {
         "summary": "Approve pending job",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -439,9 +412,7 @@
     "/api/v1/jobs/{id}/reject": {
       "post": {
         "summary": "Reject pending job",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -470,9 +441,7 @@
     "/api/v1/jobs/{id}/dispatch": {
       "post": {
         "summary": "Dispatch approved/retryable job",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -501,9 +470,7 @@
     "/api/v1/jobs/{id}/retry": {
       "post": {
         "summary": "Retry failed job",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -532,9 +499,7 @@
     "/api/v1/jobs/{id}/cancel": {
       "post": {
         "summary": "Cancel job and release reservations",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -563,9 +528,7 @@
     "/api/v1/jobs/{id}/clone": {
       "post": {
         "summary": "Clone job",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -594,9 +557,7 @@
     "/api/v1/jobs/{id}/logs": {
       "get": {
         "summary": "Log lines (JSON or ?stream=1 SSE)",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -625,9 +586,7 @@
     "/api/v1/jobs/{id}/metrics": {
       "get": {
         "summary": "Metric events for job attempts",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -656,9 +615,7 @@
     "/api/v1/jobs/{id}/artifacts": {
       "get": {
         "summary": "Artifact metadata or inline download",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -687,9 +644,7 @@
     "/api/v1/jobs/{id}/attempts": {
       "get": {
         "summary": "Attempt history",
-        "tags": [
-          "jobs"
-        ],
+        "tags": ["jobs"],
         "security": [
           {
             "sessionCookie": []
@@ -718,9 +673,7 @@
     "/api/v1/queue": {
       "get": {
         "summary": "Queue and scheduler state",
-        "tags": [
-          "queue"
-        ],
+        "tags": ["queue"],
         "security": [
           {
             "sessionCookie": []
@@ -749,9 +702,7 @@
     "/api/v1/config": {
       "get": {
         "summary": "Latest config revision per key",
-        "tags": [
-          "config"
-        ],
+        "tags": ["config"],
         "security": [
           {
             "sessionCookie": []
@@ -780,9 +731,7 @@
     "/api/v1/config/{key}": {
       "get": {
         "summary": "Revision history for one key",
-        "tags": [
-          "config"
-        ],
+        "tags": ["config"],
         "security": [
           {
             "sessionCookie": []
@@ -809,9 +758,7 @@
       },
       "put": {
         "summary": "Append config revision (critical keys need confirm)",
-        "tags": [
-          "config"
-        ],
+        "tags": ["config"],
         "security": [
           {
             "sessionCookie": []
@@ -840,9 +787,7 @@
     "/api/v1/config/{key}/rollback": {
       "post": {
         "summary": "Append a revision copying a historical value",
-        "tags": [
-          "config"
-        ],
+        "tags": ["config"],
         "security": [
           {
             "sessionCookie": []
@@ -871,9 +816,7 @@
     "/api/v1/reviews": {
       "get": {
         "summary": "Pending/resolved reviews",
-        "tags": [
-          "reviews"
-        ],
+        "tags": ["reviews"],
         "security": [
           {
             "sessionCookie": []
@@ -902,9 +845,7 @@
     "/api/v1/integrations": {
       "get": {
         "summary": "Integration configuration status",
-        "tags": [
-          "integrations"
-        ],
+        "tags": ["integrations"],
         "security": [
           {
             "sessionCookie": []
@@ -933,9 +874,7 @@
     "/api/v1/integrations/test-connection": {
       "post": {
         "summary": "Non-destructive connection test (ClearML)",
-        "tags": [
-          "integrations"
-        ],
+        "tags": ["integrations"],
         "security": [
           {
             "sessionCookie": []
@@ -964,9 +903,7 @@
     "/api/v1/users": {
       "get": {
         "summary": "Principal directory",
-        "tags": [
-          "users"
-        ],
+        "tags": ["users"],
         "security": [
           {
             "sessionCookie": []
@@ -995,9 +932,7 @@
     "/api/v1/audit": {
       "get": {
         "summary": "Audit log query",
-        "tags": [
-          "audit"
-        ],
+        "tags": ["audit"],
         "security": [
           {
             "sessionCookie": []
@@ -1026,9 +961,7 @@
     "/api/v1/nodes": {
       "get": {
         "summary": "Maritornes node inventory",
-        "tags": [
-          "nodes"
-        ],
+        "tags": ["nodes"],
         "security": [
           {
             "sessionCookie": []
@@ -1057,9 +990,7 @@
     "/api/v1/nodes/{id}/revoke": {
       "post": {
         "summary": "Revoke active node certificates",
-        "tags": [
-          "nodes"
-        ],
+        "tags": ["nodes"],
         "security": [
           {
             "sessionCookie": []
@@ -1088,9 +1019,7 @@
     "/api/v1/enroll/sessions": {
       "get": {
         "summary": "Enrollment sessions",
-        "tags": [
-          "enroll"
-        ],
+        "tags": ["enroll"],
         "security": [
           {
             "sessionCookie": []
@@ -1119,9 +1048,7 @@
     "/api/v1/enroll/sessions/{code}/approve": {
       "post": {
         "summary": "Approve enrollment",
-        "tags": [
-          "enroll"
-        ],
+        "tags": ["enroll"],
         "security": [
           {
             "sessionCookie": []
@@ -1150,9 +1077,7 @@
     "/api/v1/enroll/sessions/{code}/reject": {
       "post": {
         "summary": "Reject enrollment",
-        "tags": [
-          "enroll"
-        ],
+        "tags": ["enroll"],
         "security": [
           {
             "sessionCookie": []
@@ -1605,9 +1530,7 @@
       "post": {
         "summary": "Signed Discord HTTP interaction (DEV only)",
         "description": "Ed25519 signature verified over X-Signature-Timestamp + raw body before JSON parsing. Returns PONG for type 1, ephemeral responses otherwise; deduplicates by application_id + interaction_id. Disabled (404) unless DEV and DISCORD_INTERACTIONS_ENABLED=true; invalid signature returns 401.",
-        "tags": [
-          "discord"
-        ],
+        "tags": ["discord"],
         "responses": {
           "200": {
             "description": "interaction response"
@@ -1634,9 +1557,7 @@
       "get": {
         "summary": "Discord integration readiness snapshot",
         "description": "Admin/config:read snapshot of OAuth, interaction, simulation and allowlist config. Never returns secrets; production_ready is always false until a pilot ADR is accepted.",
-        "tags": [
-          "discord"
-        ],
+        "tags": ["discord"],
         "security": [
           {
             "sessionCookie": []
@@ -1659,9 +1580,7 @@
       "put": {
         "summary": "Toggle Discord research submissions kill switch",
         "description": "Admin/config:write + same-origin. Persists config revision discord.submissions; submit/preview/confirm read it server-side.",
-        "tags": [
-          "discord"
-        ],
+        "tags": ["discord"],
         "security": [
           {
             "sessionCookie": []
@@ -1673,9 +1592,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "submissions_enabled"
-                ],
+                "required": ["submissions_enabled"],
                 "properties": {
                   "submissions_enabled": {
                     "type": "boolean"
@@ -1700,6 +1617,42 @@
           },
           "422": {
             "description": "invalid body"
+          }
+        }
+      }
+    },
+    "/api/v1/discord/runs/{id}/replay": {
+      "post": {
+        "summary": "Replay failed Discord/GitHub run deliveries",
+        "description": "Admin/config:write + MFA + same-origin. Requeues failed outbox deliveries for one PR run; never starts compute or fabricates state.",
+        "tags": ["discord"],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "deliveries requeued"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing capability"
+          },
+          "404": {
+            "description": "run not found"
           }
         }
       }

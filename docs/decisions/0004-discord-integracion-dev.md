@@ -22,6 +22,11 @@ desde Discord sin GPU real ni ClearML de producción.
   (prohibido en producción).
 - Cancelación veraz: `RUNNING`/`STARTING`/`QUEUED` → `CANCELLING` hasta
   confirmación del ejecutor.
+- Anexo 01 (PR runs): `/ventero run pr:<ref>` con `status run:<id>`,
+  `cancel run:<id>` y `rerun run:<id>` implementados según
+  `docs/discord/github-clearml.md` y el anexo de `docs/discord/PDR.md`. Un solo
+  run admitido activo por PR (`runs.active_key` único); el despacho real a
+  ClearML queda tras `VENTERO_RUNS_DISPATCH_ENABLED` (apagado por defecto).
 
 ## Consecuencias
 
@@ -31,3 +36,6 @@ desde Discord sin GPU real ni ClearML de producción.
   nunca global.
 - Producción requiere ADR de piloto, revisión de amenazas y configuración de
   endpoint público.
+- Los runs de PR añaden dependencias externas (GitHub App + API ClearML) cuyo
+  egress no existe todavía en las NetworkPolicies del chart; en producción
+  quedan bloqueados por diseño.

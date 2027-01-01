@@ -27,6 +27,11 @@ Skills propias previas, sin cambios: `ventero-reliability` (servicios, rutas,
 schema, scheduler, outbox, nodos, auth, transiciones), `ventero-testing`
 (Vitest en `tests/`, sin red), `ventero-ui` (contrato `DESIGN.md`, primitivas).
 
+Contexto de features recientes: los runs de PR viven en `src/lib/server/runs/`
+(y su doc operativa es `docs/discord/github-clearml.md`); el descubrimiento de
+workers ClearML en `src/lib/server/workers/inventory.ts` +
+`src/lib/server/clearml/workers.ts`.
+
 `review` y `writing-great-skills` no existen con ese nombre en la fuente actual
 (`mattpocock/skills` renombró; `review` vive en la rama
 `rename/review-to-code-review` y `writing-great-skills` → `writing-for-agents`).

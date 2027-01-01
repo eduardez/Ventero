@@ -43,3 +43,15 @@ Fuente única: `src/lib/schemas/domain.ts`.
 - Un botón ya consumido no crea un segundo job.
 - Cada confirmación registra `discord.submission_confirmed`; denegaciones de
   despacho registran `discord.dispatch_denied`.
+
+
+## PR runs (anexo 01)
+
+`/ventero run pr:<ref>` y `/ventero rerun run:<id>` requieren rol researcher o
+admin con membresía y rol revalidados en vivo; `/ventero status run:<id>` es
+visible al solicitante, al staff del proyecto y en el hilo del run;
+`/ventero cancel run:<id>` exige ser solicitante o admin. `rerun` y `cancel`
+requieren confirmación con botón de un solo uso (TTL 10 min, ligado a actor,
+guild, canal/hilo, proyecto y versión). Un actor de otro proyecto recibe un
+error genérico sin detalles del run. `POST /api/v1/discord/runs/{id}/replay`
+requiere `config:write`, MFA y mismo origen.

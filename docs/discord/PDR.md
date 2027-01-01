@@ -44,3 +44,52 @@ ADR de piloto.
 ## Criterios de aceptación
 
 Ver `docs/discord/pruebas.md` y `docs/discord/evidencias/`.
+
+## Anexo 01 — Ejecución de PR desde Discord
+
+### Experiencia
+
+1. Un researcher ejecuta `/ventero run pr:<ref>` en el canal autorizado.
+   `<ref>` acepta `12`, `#12`, `PR12`, `owner/repo#12` o la URL del PR.
+2. Ventero resuelve el PR contra el repositorio del canal y la instalación
+   aprobada de GitHub App. Nunca acepta un issue, un fork, otro repositorio ni
+   un enlace ambiguo; responde con el ejemplo `/ventero run pr:12`.
+3. La admisión es automática solo si pasan comprobaciones aprobadas:
+   PR abierto y no borrador; repositorio base con `repositoryId` y
+   `githubInstallationId` esperados; sin fork; perfil de ejecución aprobado y
+   vigente; artefacto aprobado con procedencia que enlaza el SHA de cabeza
+   exacto (`build_commit_sha` + `image_digest`); miembro de Discord y rol
+   revalidados en vivo; cuota del proyecto. Cualquier fallo deja el run en
+   `WAITING_REVIEW` con motivo y **no** crea job ni tarea ClearML.
+4. Si todo pasa, se admite un único run activo por
+   `(proyecto, repositorio, PR, SHA, perfil, modo)` y se despacha una tarea
+   ClearML por intento (o la simulación explícita en DEV). Un duplicado
+   devuelve el hilo existente; un resultado terminal se devuelve sin reejecutar
+   salvo `/ventero rerun run:<id>` explícito.
+5. El hilo de Discord y el comentario público en el PR se crean desde una
+   outbox transaccional (`run_events` + `run_deliveries`). El comentario
+   público no contiene IDs de Discord, secretos ni menciones crudas.
+
+### Comandos nuevos
+
+| Comando | Comportamiento |
+|---|---|
+| `/ventero run pr:<ref>` | Admite y despacha o bloquea con motivo; idempotente por clave activa. |
+| `/ventero status run:<id>` | Estado real de admisión, ejecución y entrega; visible al solicitante, al staff del proyecto y en el hilo. |
+| `/ventero cancel run:<id>` | Botón de confirmación (TTL 10 min). Registra la petición, pasa a `CANCELLING` y solo confirma `CANCELLED` con evidencia del ejecutor. |
+| `/ventero rerun run:<id>` | Botón de confirmación. Crea un run nuevo enlazado al anterior; no reutiliza la ejecución previa. |
+
+### Recuperación y verdad operativa
+
+- Despacho a ClearML primero persiste `run_dispatch_intents`. Si no se confirma
+  la tarea o el encolado, el run queda en espera (`AMBIGUOUS`,
+  `WAITING_REVIEW`) y no se reintenta a ciegas. Un operador decide tras
+  comprobar el backend.
+- Los estados `stopped` de ClearML solo se mapean a `CANCELLED` si el job ya
+  estaba en `CANCELLING`; un `stopped` no solicitado sigue siendo `FAILED`.
+- Las entregas fallidas de Discord/GitHub se reintentan si son transitorias y
+  quedan `failed` si son permanentes (por ejemplo un 403 de permisos). El
+  admin puede reencolarlas con `POST /api/v1/discord/runs/{id}/replay`; nunca
+  se duplica un comentario ni un hilo.
+- El recheck de membresía/rol, SHA y política ocurre justo antes de admitir y
+  despachar; una revocación entre pasos bloquea el run.

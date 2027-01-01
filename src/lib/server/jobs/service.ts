@@ -17,6 +17,7 @@ import {
   jobs,
   resourceReservations,
   reviews,
+  runDispatchIntents,
 } from '$lib/db/schema';
 import {
   canTransition,
@@ -27,7 +28,7 @@ import {
 import { hasCapability, requireCapability, resolveSession, type Session } from '$lib/server/auth';
 import { getClearMLClient, getClearMLConfig, type ClearMLClient } from '$lib/server/clearml/client';
 import { getQueueByName, type ClearMLQueue } from '$lib/server/clearml/queues';
-import { createTask, dequeueTask, enqueueTask, stopTask } from '$lib/server/clearml/tasks';
+import { createTask, dequeueTask, enqueueTask, stopTask, type CreateTaskParams } from '$lib/server/clearml/tasks';
 import { parseManifest, type ParsedManifest } from '$lib/server/jobs/manifest';
 import { selectWorkerForJob } from '$lib/server/scheduler/policy';
 import type { WorkerRecord } from '$lib/server/workers/capabilities';
@@ -319,11 +320,23 @@ async function releaseReservation(jobId: string, workerId: string): Promise<void
     );
 }
 
+export interface DispatchOptions {
+  /** Additional/overriding ClearML task creation params (controlled artifact, marker). */
+  createTask?: Partial<CreateTaskParams>;
+  /** Persist a run dispatch intent before any remote call for crash reconciliation. */
+  intent?: { runId: string; attemptMarker: string };
+}
+
 /**
  * Reserve the selected worker, enqueue a ClearML task, then mark the job QUEUED.
  * Any ClearML failure releases the reservation and leaves the job state untouched.
  */
-export async function dispatchJob(job: JobRow, actor: string, preflight: DispatchPreflight) {
+export async function dispatchJob(
+  job: JobRow,
+  actor: string,
+  preflight: DispatchPreflight,
+  options: DispatchOptions = {}
+) {
   assertDispatchable(job);
 
   const now = new Date();
@@ -364,10 +377,26 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
 
   let taskId: string | null = null;
   let enqueued = false;
+  let intentId: string | null = null;
   if (preflight.simulation) {
     taskId = newSimulationTaskId();
     enqueued = true;
   } else {
+    if (options.intent) {
+      // Persist intent before remote calls so a crash/lost response can be
+      // reconciled by attempt marker and never blindly enqueued twice.
+      const [intent] = await db
+        .insert(runDispatchIntents)
+        .values({
+          run_id: options.intent.runId,
+          attempt_marker: options.intent.attemptMarker,
+          state: 'CREATED',
+          created_at: now,
+          updated_at: now,
+        })
+        .returning({ id: runDispatchIntents.id });
+      intentId = intent?.id ?? null;
+    }
     try {
       const task = await createTask(
         {
@@ -375,23 +404,54 @@ export async function dispatchJob(job: JobRow, actor: string, preflight: Dispatc
           project: process.env.CLEARML_PROJECT ?? 'cervantes-compute',
           comment: `Ventero job ${job.display_id}`,
           tags: [job.id],
+          ...(options.createTask ?? {}),
+          ...(options.createTask?.tags
+            ? { tags: [...new Set([job.id, ...options.createTask.tags])] }
+            : {}),
         },
         preflight.client!
       );
       taskId = task.id;
+      if (intentId) {
+        await db
+          .update(runDispatchIntents)
+          .set({ clearml_task_id: task.id, state: 'TASK_CREATED', updated_at: new Date() })
+          .where(eq(runDispatchIntents.id, intentId));
+      }
       await enqueueTask(task.id, preflight.queue!.id, preflight.client!);
       enqueued = true;
+      if (intentId) {
+        await db
+          .update(runDispatchIntents)
+          .set({ state: 'ENQUEUED', updated_at: new Date() })
+          .where(eq(runDispatchIntents.id, intentId));
+      }
     } catch (e) {
-    if (taskId && !enqueued) {
-      // Best-effort remote cleanup; never mask the original ClearML failure.
-      try { await stopTask(taskId, preflight.client!); } catch { /* ignore */ }
+      // Distinguish "never reached ClearML" from a task that may be running:
+      // after create/enqueue we hold as AMBIGUOUS rather than auto-retrying.
+      const ambiguous = Boolean(taskId);
+      if (taskId && !enqueued) {
+        // Best-effort remote cleanup; never mask the original ClearML failure.
+        try { await stopTask(taskId, preflight.client!); } catch { /* ignore */ }
+      }
+      if (intentId) {
+        await db
+          .update(runDispatchIntents)
+          .set({
+            state: ambiguous ? 'AMBIGUOUS' : 'FAILED',
+            clearml_task_id: taskId,
+            error: errorMessage(e).slice(0, 300),
+            updated_at: new Date(),
+          })
+          .where(eq(runDispatchIntents.id, intentId))
+          .catch(() => undefined);
+      }
+      await releaseReservation(job.id, preflight.worker.worker_id);
+      const message = errorMessage(e);
+      await recordJobEvent(job.id, 'dispatch.failed', { backend: 'clearml', error: message }, actor);
+      if (isHttpError(e)) throw e;
+      throw error(503, `ClearML dispatch unavailable: ${message}`);
     }
-    await releaseReservation(job.id, preflight.worker.worker_id);
-    const message = errorMessage(e);
-    await recordJobEvent(job.id, 'dispatch.failed', { backend: 'clearml', error: message }, actor);
-    if (isHttpError(e)) throw e;
-    throw error(503, `ClearML dispatch unavailable: ${message}`);
-  }
   }
 
   const backend = preflight.simulation ? 'simulation' : 'clearml';

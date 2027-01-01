@@ -3,8 +3,8 @@
  * Purpose: Signed HTTP interaction orchestrator: request validation, dedup,
  *          identity resolution via targeted guild member lookup, command
  *          handling (ping/whoami/templates/preview/help/submit/jobs/status/
- *          cancel/results) and component confirmation bound to one actor,
- *          guild, channel and expiry. All effects go through shared services.
+ *          cancel/results/run/rerun) and component confirmation bound to one
+ *          actor, guild, channel and expiry. All effects go through shared services.
  * Backlinks: src/routes/api/v1/discord/interactions/+server.ts,
  *            src/lib/server/discord/{config,commands,templates,projects,rest}.ts,
  *            src/lib/server/auth/discord.ts, docs/discord/comandos.md
@@ -30,7 +30,7 @@ import {
   type DiscordBotConfig,
   type DiscordEntitlements,
 } from './config';
-import { fetchGuildMember } from './rest';
+import { editInteractionOriginal, fetchGuildMember } from './rest';
 import { loadProjects, projectsForRoles, channelAllowed, submissionsEnabled, type ProjectPolicy } from './projects';
 import {
   defaultsForTemplate,
@@ -56,6 +56,9 @@ import { recordAudit } from '$lib/server/audit/record';
 import { simulationEnabled } from '$lib/server/execution/mode';
 import { scheduleSimulation, releaseJobResources } from '$lib/server/simulation';
 import type { Principal } from '$lib/server/auth/session';
+import { parsePrReference } from '$lib/server/runs/parse';
+import { cancelRun, lookupRun, submitRun } from '$lib/server/runs/service';
+import { runs } from '$lib/db/schema';
 
 export const INTERACTION_TYPE = { PING: 1, APPLICATION_COMMAND: 2, MESSAGE_COMPONENT: 3 } as const;
 export const CALLBACK_TYPE = { PONG: 1, CHANNEL_MESSAGE_WITH_SOURCE: 4, DEFERRED_CHANNEL_MESSAGE: 5, UPDATE_MESSAGE: 7 } as const;
@@ -172,6 +175,8 @@ function canUseCommand(entitlements: DiscordEntitlements, command: string): bool
     case 'status':
     case 'cancel':
     case 'results':
+    case 'run':
+    case 'rerun':
       return entitlements.has('admin') || entitlements.has('reviewer') || entitlements.has('researcher');
     default:
       return false;
@@ -210,7 +215,15 @@ async function resolveActor(interaction: DiscordInteraction, config: Interaction
   const channelId = interaction.channel_id ?? '';
   if (!userId) throw new Error('interaction missing actor');
   if (guildId !== config.guildId) throw new Error('interaction guild is not the configured DEV guild');
-  if (!config.allowedChannelIds.includes(channelId)) throw new Error('interaction channel is not allow-listed');
+  if (!config.allowedChannelIds.includes(channelId)) {
+    // Run threads are bound by stored run rows; never a general channel expansion.
+    const [bound] = await db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.thread_id, channelId), eq(runs.guild_id, guildId)))
+      .limit(1);
+    if (!bound) throw new Error('interaction channel is not allow-listed');
+  }
   const roles = Array.isArray(interaction.member?.roles) ? interaction.member.roles : [];
   const entitlements = resolveEntitlements(roles, discordOAuthRoleMap());
   if (!entitlements.roles.length) throw new Error('actor has no mapped Ventero role');
@@ -414,6 +427,205 @@ function artifactAllowedUri(uri: string): boolean {
   return false;
 }
 
+
+const globalRunWork = globalThis as unknown as {
+  __venteroRunWork?: Set<Promise<void>>;
+};
+function runWorkSet(): Set<Promise<void>> {
+  if (!globalRunWork.__venteroRunWork) globalRunWork.__venteroRunWork = new Set();
+  return globalRunWork.__venteroRunWork;
+}
+
+/** Await all background `/ventero run|rerun` work started in this process (tests). */
+export async function waitForRunWork(): Promise<void> {
+  while (runWorkSet().size) {
+    await Promise.allSettled([...runWorkSet()]);
+  }
+}
+
+function actorForRun(actor: ActorContext) {
+  return {
+    userId: actor.userId,
+    roles: actor.entitlements.roles,
+    guildId: actor.guildId,
+    channelId: actor.channelId,
+  };
+}
+
+function deferred(
+  work: () => Promise<string>,
+  followUp: { applicationId: string; token: string; fetchImpl?: typeof fetch } | null,
+): InteractionResponseBody {
+  const promise = (async () => {
+    let message = 'Ventero could not complete that run request. No action was taken.';
+    try {
+      message = await work();
+    } catch (e) {
+      message = `Ventero run request failed: ${e instanceof Error ? e.message : 'unexpected error'}. No action was taken unless a run was already admitted.`;
+    }
+    if (followUp) {
+      await editInteractionOriginal(followUp.applicationId, followUp.token, message, followUp.fetchImpl).catch(() => undefined);
+    }
+    return message;
+  })().then(() => undefined);
+  runWorkSet().add(promise);
+  promise.finally(() => runWorkSet().delete(promise));
+  return { type: CALLBACK_TYPE.DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } };
+}
+
+async function handleRunCommand(
+  actor: ActorContext,
+  interaction: DiscordInteraction,
+  options: Record<string, string>,
+  deps: Deps,
+): Promise<InteractionResponseBody> {
+  const rawRef = (options.pr ?? '').trim();
+  // Resolve configured project BEFORE parsing so examples and repo scope are local.
+  const { matchRunProject } = await import('$lib/server/runs/config');
+  const binding = await matchRunProject(actor.guildId, actor.channelId);
+  if (!binding) return ephemeral('This channel is not bound to an approved Ventero run project. No run was created.');
+  const parsed = parsePrReference(rawRef, binding.repo);
+  if (!parsed.ok) return ephemeral(parsed.reason);
+  if (!(await submissionsEnabled(actor.config.submissionsEnabled))) {
+    return ephemeral('Research submissions are currently disabled. No run was created.');
+  }
+  const token = interaction.token;
+  return deferred(async () => {
+    const outcome = await submitRun({
+      actor: actorForRun(actor),
+      prNumber: parsed.number,
+      repo: parsed.repo,
+      interactionId: interaction.id,
+      deps: { fetchImpl: deps.fetchImpl },
+    });
+    return outcome.message;
+  }, token ? { applicationId: interaction.application_id, token, fetchImpl: deps.fetchImpl } : null);
+}
+
+async function handleRunStatus(actor: ActorContext, rawRun: string): Promise<InteractionResponseBody> {
+  const run = await visibleRun(actor, rawRun);
+  if (!run) return ephemeral('No such run for your project. Cross-project access is denied.');
+  const lines = [
+    `**Run \`${run.display_id}\`**`,
+    `- PR: \`${run.repo}#${run.pr_number}\` @ \`${run.head_sha.slice(0, 7)}\``,
+    `- State: \`${run.execution_state}\` (admission \`${run.admission_state}\`)`,
+    `- Profile: \`${run.profile_name}@${run.profile_version}\` · mode \`${run.execution_mode}\``,
+    run.thread_id ? `- Thread: <#${run.thread_id}>` : '- Thread: not created yet',
+    run.reason ? `- Latest issue: ${run.reason.slice(0, 300)}` : '- Latest issue: none',
+  ];
+  return ephemeral(lines.join('\n'));
+}
+
+/** A run is visible to its requester, project members standing in the bound channel or run thread, and admins. */
+async function visibleRun(actor: ActorContext, rawRun: string) {
+  const run = await lookupRun(rawRun);
+  if (!run) return null;
+  if (run.guild_id !== actor.guildId) return null;
+  if (actor.entitlements.has('admin')) return run;
+  if (run.requester_id === actor.userId) return run;
+  if (run.thread_id && actor.channelId === run.thread_id) return run;
+  const binding = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(eq(runs.id, run.id))
+    .limit(1);
+  if (!binding.length) return null;
+  // Only project role/channel members see the run when standing in the bound channel.
+  const { matchRunProject } = await import('$lib/server/runs/config');
+  const project = await matchRunProject(actor.guildId, actor.channelId);
+  if (!project || project.project !== run.project) return null;
+  if (!project.allowedRoles.some((r) => actor.entitlements.roles.includes(r))) return null;
+  return run;
+}
+
+async function handleRunCancel(
+  actor: ActorContext,
+  interaction: DiscordInteraction,
+  rawRun: string,
+  deps: Deps,
+): Promise<InteractionResponseBody> {
+  const run = await visibleRun(actor, rawRun);
+  if (!run) return ephemeral('No such run for your project. Cross-project access is denied.');
+  const confirm = confirmCancelId(run);
+  const [component] = await db
+    .insert(discordComponents)
+    .values({
+      action: 'run:cancel',
+      actor_id: actor.userId,
+      guild_id: actor.guildId,
+      channel_id: actor.channelId,
+      project: run.project,
+      version: '1',
+      payload: { run_id: run.display_id },
+      created_at: new Date(deps.now()),
+      expires_at: new Date(deps.now() + SUBMISSION_COMPONENT_TTL_MS),
+    })
+    .returning({ id: discordComponents.id });
+  return {
+    type: CALLBACK_TYPE.CHANNEL_MESSAGE_WITH_SOURCE,
+    data: {
+      content: `Confirm cancellation of \`${run.display_id}\` (state \`${run.execution_state}\`). Cancellation is recorded immediately and becomes \`CANCELLED\` only after the executor confirms.`,
+      flags: EPHEMERAL,
+      components: [
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 4, label: 'Confirm cancel run', custom_id: `ventero:runcancel:${component.id}` },
+            { type: 2, style: 2, label: 'Keep running', custom_id: 'ventero:discard:noop' },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+function confirmCancelId(run: { id: string }): string {
+  return `ventero:runcancel:${run.id}`;
+}
+
+async function handleRunRerun(
+  actor: ActorContext,
+  interaction: DiscordInteraction,
+  options: Record<string, string>,
+  deps: Deps,
+): Promise<InteractionResponseBody> {
+  if (!actor.entitlements.canSubmitResearch() && !actor.entitlements.has('admin')) {
+    return ephemeral('Your Discord role does not allow research runs.');
+  }
+  const run = await visibleRun(actor, options.run ?? '');
+  if (!run) return ephemeral('No such run for your project. Cross-project access is denied.');
+  const [component] = await db
+    .insert(discordComponents)
+    .values({
+      action: 'run:rerun',
+      actor_id: actor.userId,
+      guild_id: actor.guildId,
+      channel_id: actor.channelId,
+      project: run.project,
+      version: '1',
+      payload: { run_id: run.display_id, repo: run.repo, pr_number: run.pr_number },
+      created_at: new Date(deps.now()),
+      expires_at: new Date(deps.now() + SUBMISSION_COMPONENT_TTL_MS),
+    })
+    .returning({ id: discordComponents.id });
+  return {
+    type: CALLBACK_TYPE.CHANNEL_MESSAGE_WITH_SOURCE,
+    data: {
+      content: `Confirm deliberate rerun of \`${run.display_id}\` (PR #${run.pr_number} @ ${run.head_sha.slice(0, 7)}). A rerun creates a new run, attempt, comment and thread linked to the original.`,
+      flags: EPHEMERAL,
+      components: [
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 1, label: 'Confirm rerun', custom_id: `ventero:runrerun:${component.id}` },
+            { type: 2, style: 2, label: 'Discard', custom_id: 'ventero:discard:noop' },
+          ],
+        },
+      ],
+    },
+  };
+}
+
 export async function handleCommand(interaction: DiscordInteraction, actor: ActorContext, deps: Deps): Promise<InteractionResponseBody> {
   const { name, options } = subcommand(interaction.data);
   if (!canUseCommand(actor.entitlements, name)) {
@@ -432,6 +644,10 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
       '`/ventero status job:CL-000001` — job status',
       '`/ventero cancel job:CL-000001` — cancel a job you own',
       '`/ventero results job:CL-000001` — metrics and artifact summary',
+      '`/ventero run pr:12` — run the approved profile for a PR (also `#12`, `PR12`, `owner/repo#12`, PR URL)',
+      '`/ventero status run:V-1042` — PR run status',
+      '`/ventero cancel run:V-1042` — cancel a PR run (requester or operator)',
+      '`/ventero rerun run:V-1042` — deliberate rerun after confirmation',
     ];
     return ephemeral(lines.join('\n'));
   }
@@ -486,6 +702,10 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
     }
     return ephemeral(previewSummary(preview, project));
   }
+  if (name === 'run') return handleRunCommand(actor, interaction, options, deps);
+  if (name === 'status' && options.run) return handleRunStatus(actor, options.run);
+  if (name === 'cancel' && options.run) return handleRunCancel(actor, interaction, options.run, deps);
+  if (name === 'rerun') return handleRunRerun(actor, interaction, options, deps);
   if (name === 'submit') return submitPreview(actor, interaction, options, deps);
   if (name === 'jobs') {
     const state = options.state?.trim();
@@ -551,11 +771,18 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
 function componentIdFrom(customId: string): { action: string; id: string } | null {
   const parts = customId.split(':');
   if (parts.length !== 3 || parts[0] !== 'ventero') return null;
-  if (parts[1] !== 'confirm' && parts[1] !== 'discard') return null;
+  if (!['confirm', 'discard', 'runcancel', 'runrerun'].includes(parts[1])) return null;
+  if (parts[2] === 'noop') return null;
   return { action: parts[1], id: parts[2] };
 }
 
 export async function handleComponent(interaction: DiscordInteraction, actor: ActorContext, deps: Deps): Promise<InteractionResponseBody> {
+  if ((interaction.data?.custom_id ?? '') === 'ventero:discard:noop') {
+    return {
+      type: CALLBACK_TYPE.UPDATE_MESSAGE,
+      data: { content: 'No changes were made.', components: [] },
+    };
+  }
   const parsed = componentIdFrom(interaction.data?.custom_id ?? '');
   if (!parsed) return ephemeral('This interaction is no longer valid.');
   const [component] = await db
@@ -569,8 +796,45 @@ export async function handleComponent(interaction: DiscordInteraction, actor: Ac
     return ephemeral('This confirmation is bound to a different guild or channel.');
   }
   const now = deps.now();
-  if (component.expires_at.getTime() <= now) return ephemeral('This confirmation has expired. Run `/ventero submit` again.');
-  if (component.consumed_at) return ephemeral('This confirmation was already processed; no second job is created.');
+  if (component.expires_at.getTime() <= now) return ephemeral('This confirmation has expired. Run the command again.');
+  if (component.consumed_at) return ephemeral('This confirmation was already processed; no second action is taken.');
+  if (parsed.action === 'runcancel' || parsed.action === 'runrerun') {
+    const expected = parsed.action === 'runcancel' ? 'run:cancel' : 'run:rerun';
+    if (component.action !== expected) return ephemeral('This confirmation does not match the requested action.');
+    const [claimed] = await db
+      .update(discordComponents)
+      .set({ consumed_at: new Date(now), consumed_by_interaction: interaction.id })
+      .where(and(eq(discordComponents.id, component.id), isNull(discordComponents.consumed_at)))
+      .returning();
+    if (!claimed) return ephemeral('This confirmation was already processed; no second action is taken.');
+    const payload = (component.payload ?? {}) as Record<string, unknown>;
+    const display = typeof payload.run_id === 'string' ? payload.run_id : '';
+    if (!display) return ephemeral('Run reference is missing.');
+    const liveRoles = await liveMemberRoles(actor);
+    if (!liveRoles) return ephemeral('Could not verify your Discord roles right now. Fail-closed: no action taken.');
+    const liveEntitlements = resolveEntitlements(liveRoles, discordOAuthRoleMap());
+    const runActor = { userId: actor.userId, roles: liveEntitlements.roles, guildId: actor.guildId, channelId: actor.channelId };
+    if (parsed.action === 'runcancel') {
+      const result = await cancelRun({ actor: runActor, displayId: display, operator: liveEntitlements.has('admin'), fetchImpl: deps.fetchImpl });
+      return ephemeral(result.message);
+    }
+    const run = await lookupRun(display);
+    if (!run) return ephemeral('Run no longer exists in this project.');
+    if (run.project !== component.project) return ephemeral('Run is not in this project.');
+    const token = interaction.token;
+    return deferred(async () => {
+      const outcome = await submitRun({
+        actor: runActor,
+        prNumber: run.pr_number,
+        repo: run.repo,
+        interactionId: interaction.id,
+        priorRunDisplayId: run.display_id,
+        rerun: true,
+        deps: { fetchImpl: deps.fetchImpl },
+      });
+      return outcome.message;
+    }, token ? { applicationId: interaction.application_id, token, fetchImpl: deps.fetchImpl } : null);
+  }
   if (component.action !== `submit:${parsed.action}`) return ephemeral('This confirmation does not match the requested action.');
 
   const fraudCheck = await db.transaction(async (tx) => {

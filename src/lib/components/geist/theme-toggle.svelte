@@ -15,7 +15,7 @@
   let { caption = '', class: className = '' }: { caption?: string; class?: string } = $props();
   const buttonClass = $derived(
     className ||
-      'transition-ui inline-flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/10 hover:text-foreground'
+      'nav-tip transition-ui inline-flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/10 hover:text-foreground'
   );
 
   let mode = $state<Mode>('system');
@@ -43,7 +43,7 @@
   onclick={cycle}
   class={buttonClass}
   aria-label={`Theme: ${LABELS[mode]}`}
-  title={`Theme: ${LABELS[mode]}`}
+  data-tip={caption ? undefined : `Theme: ${LABELS[mode]}`}
 >
   <Icon name={ICONS[mode]} class={caption ? 'h-5 w-5 text-primary/70' : 'h-[18px] w-[18px]'} />
   {#if caption}<span class="mt-0.5">{caption}</span>{/if}

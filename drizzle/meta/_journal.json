@@ -36,6 +36,20 @@
       "when": 1798771802177,
       "tag": "0004_narrow_maginty",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798802077384,
+      "tag": "0005_perfect_cargill",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798802384617,
+      "tag": "0006_purple_pete_wisdom",
+      "breakpoints": true
     }
   ]
 }

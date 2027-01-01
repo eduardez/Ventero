@@ -97,8 +97,24 @@ export const MANAGED_COMMANDS: CommandDefinition[] = [
       },
       {
         type: OPTION_TYPE.subcommand,
+        name: 'run',
+        description: 'Run the approved profile for a pull request (pr:12, pr:#12, pr:owner/repo#12 or PR URL).',
+        options: [
+          { type: OPTION_TYPE.string, name: 'pr', description: 'PR number, #12, PR12, owner/repo#12 or GitHub PR URL', required: true },
+        ],
+      },
+      {
+        type: OPTION_TYPE.subcommand,
+        name: 'rerun',
+        description: 'Rerun a prior run with new confirmation (new attempt, same PR or current head).',
+        options: [
+          { type: OPTION_TYPE.string, name: 'run', description: 'Run display ID (e.g. V-1042)', required: true },
+        ],
+      },
+      {
+        type: OPTION_TYPE.subcommand,
         name: 'submit',
-        description: 'Prepare a simulation job submission for review.',
+        description: 'Prepare a simulation job submission for review (legacy template flow).',
         options: [
           { type: OPTION_TYPE.string, name: 'template', description: 'Template name', required: false },
           { type: OPTION_TYPE.string, name: 'params', description: 'key=value overrides', required: false },

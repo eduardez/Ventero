@@ -102,3 +102,16 @@ bun run discord:commands:rollback
 - Rol revocado: confirmación deniega y auditoría registra
   `discord.dispatch_denied`.
 - Tras reiniciar esquema: `make db:generate && make db:migrate`. La política de proyectos (`discord.projects`) y los templates aprobados se crean explícitamente en PostgreSQL; no hay seed de ejemplo.
+
+
+## PR runs en DEV
+
+- Mantener `VENTERO_EXECUTION_MODE=simulation` y
+  `VENTERO_RUNS_DISPATCH_ENABLED=false` salvo prueba explícita de despacho.
+- Configurar `runs.projects` y `runs.profiles` en `config_revisions` y
+  aprobar un artefacto en `run_artifacts` con procedencia del SHA de cabeza
+  antes de probar `/ventero run pr:12`.
+- GitHub App instalada solo en el repositorio de prueba; el bot necesita
+  `Pull requests: read/write` para publicar el comentario de estado.
+- Las pruebas automáticas no contactan Discord, GitHub ni ClearML: usan
+  `fetch` simulado y se omiten limpiamente sin PostgreSQL.

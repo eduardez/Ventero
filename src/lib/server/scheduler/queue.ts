@@ -17,6 +17,7 @@ export const QUEUE_NAMES = {
   reconciliation: 'ventero.reconciliation',
   notification: 'ventero.notification',
   outbox: 'ventero.outbox',
+  runs: 'ventero.runs',
 } as const;
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 
@@ -28,6 +29,7 @@ export const JOB_NAMES = {
   scheduling: QUEUE_NAMES.scheduling,
   notification: QUEUE_NAMES.notification,
   outbox: QUEUE_NAMES.outbox,
+  runs: QUEUE_NAMES.runs,
 } as const;
 
 const payloadSchemas = {
@@ -41,6 +43,7 @@ const payloadSchemas = {
     user_id: z.string().nullable().optional(),
   }),
   [QUEUE_NAMES.outbox]: z.object({ limit: z.number().int().min(1).max(500).optional() }).default({}),
+  [QUEUE_NAMES.runs]: z.object({ limit: z.number().int().min(1).max(100).optional() }).default({}),
 } satisfies Record<QueueName, z.ZodTypeAny>;
 
 export type QueuePayload<N extends QueueName> = z.infer<(typeof payloadSchemas)[N]>;
@@ -54,6 +57,7 @@ export const RECURRING_SCHEDULES: ReadonlyArray<{
   { name: QUEUE_NAMES.worker_discovery, cron: '*/5 * * * *', data: {} },
   { name: QUEUE_NAMES.reconciliation, cron: '* * * * *', data: {} },
   { name: QUEUE_NAMES.outbox, cron: '* * * * *', data: {} },
+  { name: QUEUE_NAMES.runs, cron: '* * * * *', data: {} },
 ];
 
 const globalStore = globalThis as unknown as {

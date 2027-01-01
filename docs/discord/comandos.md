@@ -44,3 +44,21 @@ bun run discord:commands:apply
 bun run discord:commands:list
 bun run discord:commands:rollback
 ```
+
+## Ejecución de PR (anexo 01)
+
+| Subcomando | Rol | Efecto |
+|---|---|---|
+| `run pr:<ref>` | admin, researcher | Resuelve el PR del repositorio del canal, aplica política aprobada y despacha un único intento. Acepta `12`, `#12`, `PR12`, `owner/repo#12` o URL de PR. |
+| `status run:<id>` | solicitante, admin, reviewer del proyecto | Estado de admisión, ejecución, entrega y motivo de bloqueo. |
+| `cancel run:<id>` | solicitante, admin | Confirmación obligatoria; `CANCELLING` hasta evidencia del ejecutor. |
+| `rerun run:<id>` | admin, researcher con rol vigente | Confirmación obligatoria; crea un run nuevo enlazado al anterior. |
+
+`/ventero run pr:12` no admite issues, forks, otros repositorios ni enlaces
+ambiguos. Si la política bloquea, el mensaje indica el motivo y no se crea
+ningún job. Un run activo duplicado devuelve el hilo existente; un resultado
+terminal repetido no reejecuta sin `rerun`.
+
+Confirmar `rerun` o `cancel` abre un botón de un solo uso, ligado a actor,
+guild, canal/hilo, proyecto y versión, con TTL de 10 minutos. El botón revalida
+el rol en vivo antes de actuar.

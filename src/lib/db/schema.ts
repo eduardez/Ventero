@@ -7,6 +7,7 @@
 
 import { sql } from 'drizzle-orm';
 import {
+  pgSequence,
   pgTable,
   text,
   integer,
@@ -385,3 +386,145 @@ export const discordCommandRegistry = pgTable(
   },
   (table) => [uniqueIndex('discord_command_registry_app_guild_unique').on(table.application_id, table.guild_id)],
 );
+
+// Run artifacts — trusted build provenance binding a profile+repository+commit
+// to an executable digest. A tag or PR label alone never authorizes compute.
+export const runArtifacts = pgTable(
+  'run_artifacts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profile_name: text('profile_name').notNull(),
+    profile_version: text('profile_version').notNull(),
+    repository_id: text('repository_id').notNull(),
+    commit_sha: text('commit_sha').notNull(),
+    image_digest: text('image_digest').notNull(),
+    code_revision: text('code_revision').notNull(),
+    provenance: jsonb('provenance').notNull().default({}),
+    approved_by: text('approved_by'),
+    approved_at: timestamp('approved_at', { withTimezone: true }),
+    revoked_at: timestamp('revoked_at', { withTimezone: true }),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('run_artifacts_lookup_idx').on(
+      table.profile_name,
+      table.profile_version,
+      table.repository_id,
+      table.commit_sha
+    ),
+  ],
+);
+
+// Runs — one PR-driven researcher run. Admission, execution and notification
+// health are distinct columns; only ADMITTED non-terminal runs are unique.
+export const runs = pgTable(
+  'runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    display_id: text('display_id').notNull().unique(),
+    project: text('project').notNull(),
+    guild_id: text('guild_id').notNull(),
+    channel_id: text('channel_id').notNull(),
+    requester_id: text('requester_id').notNull(),
+    interaction_id: text('interaction_id').notNull(),
+    job_id: text('job_id'),
+    execution_mode: text('execution_mode').notNull(),
+    admission_state: text('admission_state').notNull(),
+    execution_state: text('execution_state').notNull(),
+    notification_state: text('notification_state').notNull().default('pending'),
+    dispatch_state: text('dispatch_state').notNull().default('none'),
+    reason: text('reason'),
+    repository_id: text('repository_id').notNull(),
+    repo: text('repo').notNull(),
+    pr_number: integer('pr_number').notNull(),
+    head_sha: text('head_sha').notNull(),
+    base_sha: text('base_sha').notNull(),
+    pr_url: text('pr_url').notNull(),
+    profile_name: text('profile_name').notNull(),
+    profile_version: text('profile_version').notNull(),
+    profile_digest: text('profile_digest').notNull(),
+    artifact_id: uuid('artifact_id'),
+    prior_run_id: uuid('prior_run_id'),
+    active_key: text('active_key'),
+    parent_message_id: text('parent_message_id'),
+    thread_id: text('thread_id'),
+    thread_name: text('thread_name').notNull(),
+    pr_comment_id: text('pr_comment_id'),
+    task_id: text('task_id'),
+    attempt_marker: text('attempt_marker'),
+    cancel_requested_at: timestamp('cancel_requested_at', { withTimezone: true }),
+    cancel_requested_by: text('cancel_requested_by'),
+    result: jsonb('result').notNull().default({}),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    terminal_at: timestamp('terminal_at', { withTimezone: true }),
+    reconcile_owner: text('reconcile_owner'),
+    reconcile_lease_until: timestamp('reconcile_lease_until', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('runs_active_key_unique').on(table.active_key),
+    index('runs_job_idx').on(table.job_id),
+    index('runs_thread_idx').on(table.thread_id),
+  ],
+);
+
+// Run events — append-only history per run.
+export const runEvents = pgTable(
+  'run_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    run_id: uuid('run_id').notNull(),
+    seq: integer('seq').notNull(),
+    kind: text('kind').notNull(),
+    detail: jsonb('detail').notNull().default({}),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('run_events_run_seq_unique').on(table.run_id, table.seq)],
+);
+
+// Run deliveries — transactional outbox keyed by run, sequence and destination.
+export const runDeliveries = pgTable(
+  'run_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    run_id: uuid('run_id').notNull(),
+    seq: integer('seq').notNull(),
+    destination: text('destination').notNull(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    next_attempt_at: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    lease_owner: text('lease_owner'),
+    lease_expires_at: timestamp('lease_expires_at', { withTimezone: true }),
+    remote_id: text('remote_id'),
+    last_error: text('last_error'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    sent_at: timestamp('sent_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('run_deliveries_key_unique').on(
+      table.run_id,
+      table.seq,
+      table.destination,
+      table.kind
+    ),
+    index('run_deliveries_pending_idx').on(table.status, table.next_attempt_at),
+  ],
+);
+
+// Run dispatch intents — persisted before remote ClearML create/enqueue so a
+// lost response can be reconciled by unique attempt marker, never re-enqueued blind.
+export const runDispatchIntents = pgTable('run_dispatch_intents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  run_id: uuid('run_id').notNull(),
+  attempt_marker: text('attempt_marker').notNull().unique(),
+  state: text('state').notNull().default('CREATED'),
+  clearml_task_id: text('clearml_task_id'),
+  error: text('error'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Monotonic run display IDs (V-1042).
+export const runDisplaySeq = pgSequence('run_display_seq', { startWith: 1001, increment: 1 });

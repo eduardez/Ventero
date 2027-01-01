@@ -13,8 +13,9 @@
   `404`/`403` y `/api/v1/discord/health` publica `production_ready: false`.
   Las sumisiones DEV exigen `VENTERO_EXECUTION_MODE=simulation` y crean jobs
   `origin=DISCORD`, `environment=development`, `official=false`; no existe
-  política de producción para `official`, plantillas o dispatch. No hay
-  resolución automática de repos/commits.
+  política de producción para `official`, plantillas o dispatch. La resolución
+  de PR/commit reales existe vía GitHub App (`src/lib/server/github/client.ts`)
+  pero solo en DEV, sin credenciales reales ni egress en el chart.
 - **Despliegue de Discord en producción**: el chart Helm fija
   `APP_ENV=production` y `SIMULATION_MODE="false"`, pero no inyecta
   `DISCORD_INTERACTIONS_ENABLED`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`,
@@ -27,6 +28,19 @@
   cuando ClearML está configurado y avanza jobs locales abiertos; los intentos
   ClearML no tienen lease local propio. La ingesta histórica completa de series
   ClearML no está cableada al dashboard (se muestran métricas locales/simuladas).
+- **Descubrimiento de workers**: `syncClearmlWorkers()` ya sincroniza el
+  inventario local desde ClearML (idempotente, preserva `PAUSED`/`DRAINING`/
+  `QUARANTINED`/`PENDING_APPROVAL`) y el handler `ventero.worker-discovery` lo
+  ejecuta; sin credenciales ClearML el sync no aporta datos y el inventario
+  sigue siendo solo local. No hay backoff ni tolerancia a fallos productiva, y
+  las métricas por worker siguen dependiendo de la API ClearML (no cableadas).
+- **PR runs (anexo 01)**: implementados pero DEV-bloqueados. El despacho real a
+  ClearML solo ocurre con `VENTERO_RUNS_DISPATCH_ENABLED=true` (apagado por
+  defecto); el chart Helm no inyecta `GITHUB_APP_ID`,
+  `GITHUB_APP_PRIVATE_KEY_PATH`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_API_HOST`,
+  `GITHUB_WEBHOOK_SECRET` ni `VENTERO_RUNS_DISPATCH_ENABLED`, y su NetworkPolicy
+  no abre egress a GitHub. `POST /api/v1/discord/runs/{id}/replay` exige
+  `config:write` + MFA TOTP + mismo origen.
 - **Simulación**: solo desarrollo; no sustituye una ejecución real de GPU.
 - **Nodos Maritornes**: enrollment/certificados implementados y probados con CA
   local y Postgres; no se ha contactado Cloudflare ni un nodo real.

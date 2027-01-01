@@ -209,6 +209,7 @@ async function advanceStep(job: JobRow): Promise<boolean> {
       eventType: 'job.starting',
       detail: { backend: 'simulation', worker_id: attempt.worker_id },
     });
+    await notifySimulationHooks(job.id, 'STARTING');
     return true;
   }
 
@@ -224,6 +225,7 @@ async function advanceStep(job: JobRow): Promise<boolean> {
       detail: { backend: 'simulation', worker_id: attempt.worker_id },
     });
     await logLine(job.id, `simulation: attempt ${attempt.attempt_number} started on worker ${attempt.worker_id ?? 'unknown'}`);
+    await notifySimulationHooks(job.id, 'RUNNING');
     return true;
   }
 
@@ -256,6 +258,7 @@ async function advanceStep(job: JobRow): Promise<boolean> {
       detail: { backend: 'simulation', outcome, attempt_id: attempt.attempt_id },
     });
     await setWorkerState(attempt.worker_id, 'AVAILABLE');
+    await notifySimulationHooks(job.id, outcome);
     await db.insert(auditEvents).values({
       job_id: job.id,
       job_attempt_id: attempt.attempt_id,
@@ -270,6 +273,7 @@ async function advanceStep(job: JobRow): Promise<boolean> {
   if (job.state === 'CANCELLING') {
     await transitionJob(job, 'CANCELLED', { actor: 'simulation', eventType: 'job.cancelled' });
     await releaseJobResources(job.id, 'cancelled');
+    await notifySimulationHooks(job.id, 'CANCELLED');
     return false;
   }
 
@@ -309,6 +313,24 @@ async function runLoop(jobId: string): Promise<void> {
     if (!more) return;
     if (stepMs > 0) await sleep(stepMs);
   }
+}
+
+/**
+ * Registered by the runs service so every simulation terminal/cancelling step
+ * updates the bound run and queues its outbound notifications. Kept as a hook
+ * to avoid a static cycle between simulation.ts and runs/service.ts.
+ */
+type SimulationHook = (jobId: string, state: string) => Promise<void>;
+const simHooks = globalThis as unknown as { __venteroSimulationHooks?: Set<SimulationHook> };
+export function registerSimulationHook(hook: SimulationHook): () => void {
+  const set = (simHooks.__venteroSimulationHooks ??= new Set());
+  set.add(hook);
+  return () => set.delete(hook);
+}
+async function notifySimulationHooks(jobId: string, state: string): Promise<void> {
+  const set = simHooks.__venteroSimulationHooks;
+  if (!set) return;
+  for (const hook of [...set]) await hook(jobId, state).catch(() => undefined);
 }
 
 /** Start (or continue) the in-process simulation loop for a job. Fire-and-forget safe. */

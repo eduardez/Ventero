@@ -39,6 +39,24 @@ producción.
   `DISCORD_SUBMISSIONS_ENABLED` ni IDs de roles. Un piloto requiere ADR,
   política `official`/plantillas, secretos, egress a Discord y pruebas antes de
   habilitar el endpoint.
+- Runs de PR bloqueados en producción por la misma razón: el chart no inyecta
+  `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH`, `GITHUB_APP_INSTALLATION_ID`,
+  `GITHUB_API_HOST`, `GITHUB_WEBHOOK_SECRET` ni
+  `VENTERO_RUNS_DISPATCH_ENABLED`, y la NetworkPolicy no abre egress HTTPS a
+  GitHub. El despacho a ClearML queda apagado por defecto.
+
+## Worker de runs
+
+`runLoopOnce()` (`src/lib/server/runs/worker.ts`) drena `run_deliveries`
+(hilo de Discord + comentario en el PR) con lease y reintentos; el scheduler
+lo invoca en cada ciclo y el handler pg-boss `ventero.runs` admite un `limit`
+explícito. El despacho es idempotente: la intención se persiste en
+`run_dispatch_intents` con un `attempt_marker` único antes de crear/encolar la
+tarea en ClearML, de modo que una respuesta perdida se reconcilia en vez de
+reencolarse a ciegas. `POST /api/v1/discord/runs/{id}/replay` (exige
+`config:write`, MFA TOTP y mismo origen) reencola entregas fallidas y libera
+soportes de despacho `AMBIGUOUS` sin arrancar cómputo. Operación detallada:
+`docs/discord/github-clearml.md`.
 
 Validación local sin aplicar:
 
@@ -61,3 +79,7 @@ helm template cervantes-compute deploy/helm/cervantes-compute
 | `DISCORD_INTERACTIONS_ENABLED`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_ALLOWED_CHANNEL_IDS`, `DISCORD_SUBMISSIONS_ENABLED` | Interacciones firmadas y kill switch; solo DEV (`APP_ENV=development`) |
 | `CLEARML_API_*` | Backend de ejecución real; ausente ⇒ 503 fail-closed |
 | `MARITORNES_CA_KEY/CERT` | Material CA para certificados de nodos |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH`, `GITHUB_APP_INSTALLATION_ID` | GitHub App de PR runs (JWT de app + token de instalación); el chart no los inyecta |
+| `GITHUB_API_HOST` | Host de la API GitHub (por defecto `https://api.github.com`) |
+| `GITHUB_WEBHOOK_SECRET` | Secreto de webhook de GitHub; el chart no lo inyecta |
+| `VENTERO_RUNS_DISPATCH_ENABLED` | `true` habilita despacho real de runs a ClearML; por defecto `false` |

@@ -36,6 +36,24 @@ SIMULATION_MODE=true SIMULATION_STEP_MS=200 bun run dev
 
 Sin `SIMULATION_MODE` y sin ClearML configurado, dispatch devuelve 503.
 
+## Runs de PR (DEV)
+
+- Comando Discord `/ventero run pr:<ref>` (más `status run:<id>`,
+  `cancel run:<id>`, `rerun run:<id>`); referencia operativa en
+  `docs/discord/github-clearml.md` y anexo de `docs/discord/PDR.md`.
+- Configuración en `config_revisions`: claves `runs.projects` (repositorio por
+  canal) y `runs.profiles` (perfiles aprobados con versión y digest).
+- Código: `src/lib/server/runs/` (config, parse, policy, service, store,
+  delivery, worker, format, identity, types), cliente GitHub App en
+  `src/lib/server/github/client.ts`, ruta de replay
+  `src/routes/api/v1/discord/runs/[id]/replay/`.
+- Despacho a ClearML desactivado por defecto:
+  `VENTERO_RUNS_DISPATCH_ENABLED=true` para habilitarlo; en tests y CI se queda
+  apagado y no se contacta GitHub ni ClearML.
+- Tests: `bun run test tests/run-parse.test.ts tests/run-policy.test.ts
+  tests/runs-format.test.ts tests/runs-service.test.ts`
+  (`tests/clearml-cancel-mapping.test.ts` cubre el mapeo de cancelación).
+
 ## Tests y checks
 
 ```bash

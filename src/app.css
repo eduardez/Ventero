@@ -2,7 +2,7 @@
  * File: src/app.css
  * Purpose: Design tokens, base styles and glass surface utilities — the single visual source of truth.
  * Backlinks: src/app.html, tailwind.config.ts, src/lib/components/**
- * Last: 2027-01-01 — iOS 26 Liquid Glass pass: rounded Figtree UI type, Phosphor-bold rounded icons, floating pill toolbar, 20/24px radii.
+ * Last: 2027-01-01 — iOS 26 Liquid Glass pass: flat neutral dark palette, rounded Figtree UI type, Phosphor-bold icons, floating pill toolbar, 20/24px radii.
  */
 @import "@fontsource-variable/figtree";
 @import "@fontsource-variable/jetbrains-mono";
@@ -15,19 +15,19 @@
 	:root {
 		color-scheme: dark;
 		/* iOS dark system palette — near-black canvas, elevated grays, softened system blue, 60%-label secondary text. */
-		--background: oklch(0.13 0.004 265);
-		--foreground: oklch(0.955 0.003 265);
-		--card: oklch(0.215 0.004 265);
+		--background: oklch(0.125 0.002 265);
+		--foreground: oklch(0.96 0.002 265);
+		--card: oklch(0.185 0.002 265);
 		--card-foreground: var(--foreground);
-		--popover: oklch(0.245 0.004 265);
+		--popover: oklch(0.215 0.002 265);
 		--popover-foreground: var(--foreground);
 		--primary: oklch(0.62 0.12 252);
 		--primary-foreground: oklch(0.14 0.03 260);
-		--secondary: oklch(0.26 0.004 265);
+		--secondary: oklch(0.225 0.002 265);
 		--secondary-foreground: var(--foreground);
-		--muted: oklch(0.29 0.004 265);
-		--muted-foreground: oklch(0.72 0.006 265);
-		--accent: oklch(0.31 0.004 265);
+		--muted: oklch(0.25 0.002 265);
+		--muted-foreground: oklch(0.7 0.004 265);
+		--accent: oklch(0.275 0.002 265);
 		--accent-foreground: var(--foreground);
 		--destructive: oklch(0.68 0.2 25);
 		--destructive-foreground: oklch(0.16 0.03 25);
@@ -40,23 +40,23 @@
 		--warning-soft: color-mix(in oklch, var(--warning) 16%, transparent);
 		--info: var(--primary);
 		--info-foreground: var(--primary-foreground);
-		--border: oklch(0.42 0.004 265);
-		--input: oklch(0.38 0.004 265);
+		--border: oklch(0.32 0.002 265);
+		--input: oklch(0.29 0.002 265);
 		--ring: var(--primary);
-		--overlay: oklch(0.04 0.004 265 / 0.62);
-		--sidebar: oklch(0.215 0.004 265);
+		--overlay: oklch(0.03 0.002 265 / 0.66);
+		--sidebar: oklch(0.185 0.002 265);
 		--sidebar-foreground: var(--foreground);
 		--sidebar-border: var(--border);
 
-		/* iOS materials: translucent fills, hairline top highlight, masked gradient edge, faint neutral depth. */
-		--glass-fill: oklch(0.28 0.004 265 / 0.55);
-		--glass-fill-strong: oklch(0.22 0.004 265 / 0.78);
-		--glass-highlight: oklch(1 0 0 / 0.16);
-		--glass-border-a: oklch(1 0 0 / 0.22);
-		--glass-border-b: oklch(0.62 0.12 252 / 0.4);
-		--glass-border-c: oklch(1 0 0 / 0.1);
-		--canvas-glow-a: oklch(0.62 0.12 252 / 0.1);
-		--canvas-glow-b: oklch(0.7 0.02 265 / 0.05);
+		/* Dark materials: flat near-black fills, uniform hairline edge, minimal specular. */
+		--glass-fill: oklch(0.2 0.002 265 / 0.82);
+		--glass-fill-strong: oklch(0.185 0.002 265 / 0.92);
+		--glass-highlight: oklch(1 0 0 / 0.055);
+		--glass-border-a: oklch(1 0 0 / 0.085);
+		--glass-border-b: oklch(1 0 0 / 0.115);
+		--glass-border-c: oklch(1 0 0 / 0.075);
+		--canvas-glow-a: oklch(0.55 0.02 265 / 0.035);
+		--canvas-glow-b: oklch(0.55 0.02 265 / 0.02);
 
 		--font-sans: "Figtree Variable", ui-rounded, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 		--font-display: "Figtree Variable", ui-rounded, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -153,8 +153,8 @@
 		background-color: var(--background);
 		/* Canvas light field — the atmosphere the frosted panels blur. */
 		background-image:
-			radial-gradient(60rem 40rem at 8% -10%, var(--canvas-glow-a), transparent 65%),
-			radial-gradient(50rem 36rem at 100% 0%, var(--canvas-glow-b), transparent 70%);
+			radial-gradient(70rem 44rem at 12% -18%, var(--canvas-glow-a), transparent 70%),
+			radial-gradient(60rem 40rem at 96% -8%, var(--canvas-glow-b), transparent 70%);
 		background-attachment: fixed;
 		color: var(--foreground);
 		font-family: var(--font-sans);
@@ -202,10 +202,10 @@
 			linear-gradient(#fff 0 0);
 		mask-composite: exclude;
 		background: linear-gradient(
-			145deg,
+			160deg,
 			var(--glass-border-a) 0%,
-			var(--glass-border-b) 45%,
-			var(--glass-border-c) 72%,
+			var(--glass-border-b) 38%,
+			var(--glass-border-c) 68%,
 			var(--glass-border-a) 100%
 		);
 		pointer-events: none;
@@ -216,7 +216,7 @@
 		border-radius: 1.25rem;
 		border: 1px solid transparent;
 		background-color: var(--glass-fill-strong);
-		background-image: linear-gradient(180deg, color-mix(in oklch, var(--glass-highlight) 45%, transparent), transparent 42%);
+		background-image: linear-gradient(180deg, color-mix(in oklch, var(--glass-highlight) 40%, transparent), transparent 32%);
 		color: var(--card-foreground);
 		box-shadow:
 			var(--shadow-card),
@@ -291,6 +291,52 @@
 			box-shadow 200ms var(--ease-enter),
 			opacity 200ms var(--ease-enter),
 			transform 200ms var(--ease-enter);
+	}
+	/* Fast custom tooltip for the floating rail: CSS-only, 100ms delay, no native title lag. */
+	.nav-tip {
+		position: relative;
+	}
+	.nav-tip::after {
+		content: attr(data-tip);
+		position: absolute;
+		left: calc(100% + 10px);
+		top: 50%;
+		z-index: 40;
+		pointer-events: none;
+		white-space: nowrap;
+		border-radius: 0.5rem;
+		border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
+		background-color: var(--popover);
+		color: var(--popover-foreground);
+		padding: 0.25rem 0.5rem;
+		font-size: 0.75rem;
+		font-weight: 500;
+		line-height: 1.25rem;
+		box-shadow: var(--shadow-popover);
+		opacity: 0;
+		transform: translateY(-50%) translateX(-2px);
+		transition: opacity 90ms var(--ease-enter), transform 90ms var(--ease-enter);
+		transition-delay: 0s;
+	}
+	.nav-tip:hover::after,
+	.nav-tip:focus-visible::after {
+		opacity: 1;
+		transform: translateY(-50%) translateX(0);
+		transition-delay: 90ms;
+	}
+	.nav-tip[data-tip=""],
+	.nav-tip:not([data-tip])::after {
+		content: none;
+	}
+	@media (max-width: 767px) {
+		.nav-tip::after {
+			content: none;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.nav-tip::after {
+			transition: none;
+		}
 	}
 	.transition-ui-slow {
 		transition:

@@ -26,8 +26,9 @@ Fail-closed operator console for a contributed-GPU fleet. It integrates with the
 - Discord OAuth login (`/login`); access requires membership in the configured guild.
 - Domain states, transitions, trust placement, and capabilities live in `src/lib/schemas/domain.ts`; every job mutation goes through `canTransition`.
 - Routes: login + overview, workers, jobs (+ 6-step creation wizard), queues, integrations, settings, users, audit, playground.
-- API: auth, overview, workers, jobs, queue, scheduling/simulate, config (+ rollback), reviews, integrations (+ test-connection), users, audit, health.
+- API: auth, overview, workers, jobs, attempts, queue, scheduling/simulate, config (+ rollback), reviews, integrations (+ test-connection), users, audit, nodes, enroll, node, outbox, uploads, health, Discord interactions/config/health and `discord/runs/{id}/replay`.
 - Jobs dispatch to ClearML tasks/queues; logs, events and artifacts come from REST adapters.
+- Worker discovery syncs ClearML workers into the local inventory idempotently, keeping local policy states (`PAUSED`/`DRAINING`/`QUARANTINED`/`PENDING_APPROVAL`).
 
 ## Capabilities and Constraints
 
@@ -39,19 +40,21 @@ Confirmed:
 - Immutable audit log with correlation IDs and filters across actor, job, worker, type, severity, correlation.
 - API Playground: contract-defined `/api/v1/**` paths only, no arbitrary URLs, sanitized curl, destructive-request confirmation.
 - Fail-closed: Discord down ⇒ privileged operations denied; `X-Discord-User-ID` never authenticates. ClearML down or unconfigured ⇒ dispatch fails closed.
+- PR execution runs (DEV-only, annex 01): a researcher types `/ventero run pr:<ref>` in an authorized channel; the admission policy resolves the PR against the channel's configured repository and approved profile, and either admits a single active run per `(project, repository, PR, SHA, profile, mode)` or blocks with a reason and no job. Admission, execution, notification, and dispatch are separate states, so a blocked or ambiguous run never reads as success. Progress and results are reported in a Discord thread and a public PR comment through a transactional outbox (`run_events` + `run_deliveries`); `status run:`, `cancel run:` and `rerun run:` are explicit, destructive ones behind a single-use confirmation button. Operators can replay failed deliveries with `POST /api/v1/discord/runs/{id}/replay`, which requires `config:write`, MFA TOTP and the same origin. Real ClearML dispatch stays off behind `VENTERO_RUNS_DISPATCH_ENABLED`.
 
 ## Brand Commitments
 
 - Name: **Ventero** (product), `cervantes-compute` (internal platform name).
 - Voice: operator English. Controls name the next state or exact action.
 - Tone: a calm, focused operator console, not a generic admin shell.
-- Visual system: the iOS 26 Liquid Glass contract — dark system canvas, floating glass toolbars and frosted surfaces, softened System Blue accent, rounded Figtree + JetBrains Mono, rounded Phosphor-bold icons, semantic oklch state colors, purposeful motion.
+- Visual system: the iOS 26 Liquid Glass contract — flat near-black canvas, neutral hairline glass surfaces, softened System Blue accent, rounded Figtree Variable + JetBrains Mono, rounded Phosphor-bold icons embedded as `currentColor` glyphs, semantic oklch state colors, `:root` dark with an `.light` iOS light mode, an SVG pot-mark favicon (`static/favicon.svg`) with 🍲 shown beside the rail and login titles, CSS `.nav-tip` tooltips, and a collapsed rail that pins its toggle at the footer.
 
 ## Evidence on Hand
 
 - Live PostgreSQL-backed state (workers, jobs, reservations, config revisions, audit).
 - Vendored OpenAPI contract for `/api/v1/**`.
-- Tests under `tests/`: scheduler policy, state machine, placement, manifests, RBAC.
+- Tests under `tests/`: 24 files / 109 tests — scheduler policy, state machine, placement, manifests, RBAC, ClearML workers, PR runs (`run-parse`, `run-policy`, `runs-format`, `runs-service`, `clearml-cancel-mapping`).
+- `bun run check` 999 files / 0 errors; `bun run lint:types` clean; `bun run build` OK (adapter-node).
 - No customer quotes, screenshots-as-brand, or fabricated metrics. Do not invent them.
 
 ## Product Principles

@@ -5,6 +5,43 @@ Format: one entry per relevant change. Operational details live in `docs/` and
 
 ## [Unreleased]
 
+### PR runs vertical slice, ClearML worker discovery, flat dark theme (01/01/2027)
+- Migrations `0005`/`0006`: `run_artifacts`, `runs`, `run_events`,
+  `run_deliveries`, `run_dispatch_intents` and the `run_display_seq` sequence
+  (display IDs `V-1042`+). One admitted active run per PR via the unique
+  `runs.active_key`.
+- PR runs: `src/lib/server/runs/{config,delivery,format,identity,parse,policy,service,store,types,worker}.ts`
+  and the GitHub App client `src/lib/server/github/client.ts`. `/ventero run
+  pr:<ref>`, `status run:<id>`, `cancel run:<id>`, `rerun run:<id>`;
+  admission/execution/notification/dispatch as separate states. Dispatch
+  persists `run_dispatch_intents` before ClearML so lost responses reconcile by
+  `attempt_marker`. `runLoopOnce()` drains `run_deliveries` under lease; pg-boss
+  queue `ventero.runs`; scheduler calls it each cycle.
+- New route `POST /api/v1/discord/runs/{id}/replay` (`config:write` + MFA TOTP +
+  same-origin): requeues failed deliveries, releases `AMBIGUOUS` dispatch holds,
+  never starts compute.
+- State machine: `WAITING_FOR_RESOURCES → TIMED_OUT` and `STARTING → CANCELLING`
+  added to `JOB_TRANSITIONS` (`src/lib/schemas/domain.ts`).
+- ClearML worker discovery: `syncClearmlWorkers()` in
+  `src/lib/server/workers/inventory.ts` plus `listWorkers`/`getWorker` in
+  `src/lib/server/clearml/workers.ts`; idempotent upsert that keeps local policy
+  states (`PAUSED`/`DRAINING`/`QUARANTINED`/`PENDING_APPROVAL`); pg-boss handler
+  `ventero.worker-discovery`.
+- New tests: `tests/run-parse.test.ts`, `tests/run-policy.test.ts`,
+  `tests/runs-format.test.ts`, `tests/runs-service.test.ts`,
+  `tests/clearml-workers.test.ts`, `tests/clearml-cancel-mapping.test.ts`.
+- UI: fonts are Figtree Variable + JetBrains Mono (not Inter/Sora); Phosphor
+  Bold-derived `Icon` glyphs on a 256 viewBox filled with `currentColor`; flat
+  neutral dark palette in `src/app.css` with `:root` dark and `html.light` iOS
+  light; SVG pot-mark favicon; CSS `.nav-tip` tooltips; collapsed rail pins its
+  toggle at the footer.
+- Docs refresh: ADRs 0001/0003/0004, architecture, roadmap, limitations,
+  deployment guide, dev guide, MVP report, agents guide, README, PRODUCT, and
+  `devlog/2027-01-01-runs-and-dark-theme.md`.
+- Verified after the doc pass: `bun run check` 999 files / 0 errors / 0 warnings;
+  `bun run lint:types` clean; `bun run test` 24 files / 109 tests; `bun run
+  build` OK (adapter-node).
+
 ### Audit fixes and mobile navigation (31/12/2026)
 - `POST /api/v1/jobs`: `commit_sha` is normalized with `trim()`; empty or
   whitespace-only input returns 422 `commit_sha must not be empty`. Omitting it
@@ -84,7 +121,7 @@ Format: one entry per relevant change. Operational details live in `docs/` and
   report in `docs/`; OpenAPI/JSON Schema contracts; examples; CI workflow.
 
 ### UI rehaul
-- Visual system with tokens in `src/app.css` (Inter/Sora/JetBrains Mono,
+- Visual system with tokens in `src/app.css` (Figtree Variable/JetBrains Mono,
   light/dark/system modes), floating rail + contextual sidebar + mobile bottom
   nav.
 - Restyled primitives and updated all dashboard pages.

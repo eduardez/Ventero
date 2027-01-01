@@ -25,6 +25,7 @@ import { syncClearmlWorkers } from '$lib/server/workers/inventory';
 import { QUEUE_NAMES, registerHandler } from './queue';
 import { drainOutbox } from '$lib/server/outbox/exporter';
 import { reconcileSimulations } from '$lib/server/simulation';
+import { runLoopOnce } from '$lib/server/runs/worker';
 import { transitionJob, type JobRow } from '$lib/server/jobs/service';
 import type { JobState } from '$lib/schemas/domain';
 
@@ -86,7 +87,8 @@ async function reconcileClearMlTasks(now = new Date()): Promise<{ checked: numbe
       continue;
     }
     if (!task) continue;
-    const mapped = mapClearMlTaskStatus(task.status);
+    const cancelling = job.state === 'CANCELLING';
+    const mapped = mapClearMlTaskStatus(task.status, { cancelling });
     if (!mapped.target) continue;
     const path = clearmlTransitionPath(job.state as JobState, mapped.target);
     if (!path) {
@@ -107,7 +109,7 @@ async function reconcileClearMlTasks(now = new Date()): Promise<{ checked: numbe
         detail: { clearml_task_id: sync.clearml_task_id, clearml_status: task.status },
       });
     }
-    const terminal = mapped.target === 'COMPLETED' || mapped.target === 'FAILED';
+    const terminal = mapped.target === 'COMPLETED' || mapped.target === 'FAILED' || mapped.target === 'CANCELLED';
     if (terminal && mapped.attemptState) {
       await db
         .update(jobAttempts)
@@ -311,6 +313,7 @@ export async function startSchedulerRuntime(): Promise<void> {
     });
     await registerHandler(QUEUE_NAMES.reconciliation, async () => {
       await reconcileOnce();
+      await runLoopOnce().catch((e) => console.warn('[scheduler] run loop failed', e instanceof Error ? e.message : e));
     });
     await registerHandler(QUEUE_NAMES.scheduling, async (batch) => {
       for (const job of batch) {
@@ -326,6 +329,12 @@ export async function startSchedulerRuntime(): Promise<void> {
       for (const job of batch) {
         const result = await drainOutbox(job.data.limit ?? 100);
         await recordAuditRow('scheduler.outbox', { result });
+      }
+    });
+    await registerHandler(QUEUE_NAMES.runs, async (batch) => {
+      for (const job of batch) {
+        const result = await runLoopOnce({ limit: job.data.limit ?? 25 });
+        await recordAuditRow('scheduler.runs', { result });
       }
     });
     globalStore.__venteroSchedulerRuntimeStarted = true;

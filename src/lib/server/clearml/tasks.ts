@@ -22,10 +22,13 @@ export const CLEARML_TASK_STATUSES = [
 ] as const;
 
 /** Map a ClearML task status to the local job state we can safely apply. */
-export function mapClearMlTaskStatus(status: string): {
-  target: 'RUNNING' | 'COMPLETED' | 'FAILED' | null;
+export function mapClearMlTaskStatus(
+  status: string,
+  context: { cancelling?: boolean } = {}
+): {
+  target: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | null;
   attemptState?: 'RUNNING' | 'FINISHED';
-  outcome?: 'FINISHED' | 'FAILED';
+  outcome?: 'FINISHED' | 'FAILED' | 'CANCELLED';
 } {
   const normalized = status.trim().toLowerCase();
   if (normalized === 'in_progress' || normalized === 'running') {
@@ -34,7 +37,14 @@ export function mapClearMlTaskStatus(status: string): {
   if (normalized === 'completed' || normalized === 'published') {
     return { target: 'COMPLETED', attemptState: 'FINISHED', outcome: 'FINISHED' };
   }
-  if (normalized === 'failed' || normalized === 'stopped') {
+  if (normalized === 'stopped') {
+    // A user-requested stop is not an execution failure.
+    if (context.cancelling) {
+      return { target: 'CANCELLED', attemptState: 'FINISHED', outcome: 'CANCELLED' };
+    }
+    return { target: 'FAILED', attemptState: 'FINISHED', outcome: 'FAILED' };
+  }
+  if (normalized === 'failed') {
     return { target: 'FAILED', attemptState: 'FINISHED', outcome: 'FAILED' };
   }
   // created/queued/unknown do not justify a job transition.
@@ -48,8 +58,12 @@ export function mapClearMlTaskStatus(status: string): {
  */
 export function clearmlTransitionPath(
   from: JobState,
-  target: 'RUNNING' | 'COMPLETED' | 'FAILED'
+  target: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
 ): JobState[] | null {
+  if (target === 'CANCELLED') {
+    if (from === 'CANCELLING') return ['CANCELLED'];
+    return null;
+  }
   if (target === 'RUNNING') {
     if (from === 'QUEUED') return ['STARTING', 'RUNNING'];
     if (from === 'STARTING') return ['RUNNING'];
@@ -82,6 +96,9 @@ export const clearmlTaskSchema = z.object({
   status_message: z.string().nullable().optional(),
   worker: z.string().nullable().optional(),
   queue: z.string().nullable().optional(),
+  container: z.record(z.string(), z.unknown()).nullable().optional(),
+  script: z.record(z.string(), z.unknown()).nullable().optional(),
+  hyperparams: z.record(z.string(), z.unknown()).nullable().optional(),
 }).loose();
 export type ClearMLTask = z.infer<typeof clearmlTaskSchema>;
 

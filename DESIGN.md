@@ -2,14 +2,14 @@
 name: ventero
 description: iOS 26 Liquid Glass operator console for the CervantesLabs GPU fleet
 colors:
-  background: oklch(0.13 0.004 265)
-  foreground: oklch(0.955 0.003 265)
+  background: oklch(0.125 0.002 265)
+  foreground: oklch(0.96 0.002 265)
   primary: oklch(0.62 0.12 252)
-  muted: oklch(0.29 0.004 265)
-  muted-foreground: oklch(0.72 0.006 265)
-  border: oklch(0.42 0.004 265)
-  card: oklch(0.215 0.004 265)
-  overlay: oklch(0.04 0.004 265 / 0.62)
+  muted: oklch(0.25 0.002 265)
+  muted-foreground: oklch(0.7 0.004 265)
+  border: oklch(0.32 0.002 265)
+  card: oklch(0.185 0.002 265)
+  overlay: oklch(0.03 0.002 265 / 0.66)
   destructive: oklch(0.68 0.2 25)
   success: oklch(0.76 0.16 150)
   warning: oklch(0.8 0.16 80)
@@ -36,11 +36,11 @@ The visual contract is an iOS-material dark console: near-black system canvas, e
 
 All interface colors use semantic oklch tokens in `src/app.css`; no Tailwind palette colors in components. Palette is the iOS system-color set: near-black canvas, elevated gray ladder, system blue accent.
 
-- **Canvas** — `--background: oklch(0.13 0.004 265)` (`#070709`). The default page surface, carrying two faint radial light fields (`--canvas-glow-a`, `--canvas-glow-b`) that frosted panels blur.
-- **Text** — `--foreground: oklch(0.955 0.003 265)` (`#edeef0`), `--primary-foreground: oklch(0.14 0.03 260)` (near-black ink lands on system blue at 5.6:1; white would only reach 3.5:1).
-- **Elevated ladder** — `--card: oklch(0.215 0.004 265)`, `--popover: oklch(0.245 0.004 265)`, `--secondary: oklch(0.26 0.004 265)`, `--muted: oklch(0.29 0.004 265)`. Surfaces use translucent fills (`--glass-fill: oklch(0.28 0.004 265 / 0.55)`, `--glass-fill-strong: oklch(0.22 0.004 265 / 0.78)`), `backdrop-filter: blur(18px) saturate(140%)` plus an inset `--glass-highlight` top edge. Non-blur environments fall back to opaque `--card`.
-- **Quiet text** — `--muted-foreground: oklch(0.72 0.006 265)` (`#a3a5a8`), the iOS 60%-label gray, for descriptions and meta text. Keep ≥4.5:1 on canvas, glass, and muted fills.
-- **Edge** — `--border: oklch(0.42 0.004 265)`. Panels carry the masked gradient border (`.border-gradient` / `.surface-card::before`): `--glass-border-a`, `--glass-border-b`, `--glass-border-c` painted in the 1px padding box, never over content.
+- **Canvas** — `--background: oklch(0.125 0.002 265)` (`#060607`). The default page surface, carrying two faint radial light fields (`--canvas-glow-a`, `--canvas-glow-b`) that frosted panels blur.
+- **Text** — `--foreground: oklch(0.96 0.002 265)` (`#f1f2f3`), `--primary-foreground: oklch(0.14 0.03 260)` (near-black ink lands on system blue at 5.5:1; white would only reach 3.5:1).
+- **Elevated ladder** — `--card: oklch(0.185 0.002 265)`, `--popover: oklch(0.215 0.002 265)`, `--secondary: oklch(0.225 0.002 265)`, `--muted: oklch(0.25 0.002 265)`. Surfaces stay nearly flat: translucent fills (`--glass-fill: oklch(0.2 0.002 265 / 0.82)`, `--glass-fill-strong: oklch(0.185 0.002 265 / 0.92)`), `backdrop-filter: blur(18px) saturate(140%)`, a 5.5% inset top highlight, no colored gradient sheen. Non-blur environments fall back to opaque `--card`.
+- **Quiet text** — `--muted-foreground: oklch(0.7 0.004 265)` (`#9d9ea1`), the iOS 60%-label gray, for descriptions and meta text. 7.5:1 on canvas.
+- **Edge** — `--border: oklch(0.32 0.002 265)`. Panels carry a near-uniform masked hairline (`.border-gradient` / `.surface-card::before`): `--glass-border-a`/`-b`/`-c` are 7.5–11.5% white, no blue tint, painted in the 1px padding box, never over content. Canvas glows are two 2–3.5% neutral radial fields, no colored wash.
 - **System blue (softened)** — `--primary: oklch(0.62 0.12 252)` (`#4c89cc`); chroma pulled back from iOS `#0A84FF` to read calm on the dark console. The single accent for primary actions, active states, focus, links, and information.
 - **System Red / Green / Amber** — `--destructive: oklch(0.68 0.2 25)`, `--success: oklch(0.76 0.16 150)`, `--warning: oklch(0.8 0.16 80)`. State only, rendered as badge/label washes, never as a side stripe.
 - **Overlay** — `--overlay: oklch(0.04 0.004 265 / 0.62)` for modal scrims. Never raw black.

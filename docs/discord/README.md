@@ -12,4 +12,5 @@ bloqueada hasta un ADR de piloto.
 | `comandos.md` | Referencia de `/ventero` y registro |
 | `pruebas.md` | Suites offline y comandos |
 | `operacion.md` | Salud, kill switch y diagnóstico |
+| `github-clearml.md` | GitHub App, perfiles aprobados, despacho ClearML, outbox y replay |
 | `evidencias/` | Salidas verificadas |

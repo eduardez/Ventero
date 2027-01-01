@@ -17,6 +17,10 @@ en desarrollo.
   (`X-MFA-Code`). Sin secreto, falla cerrado con 503.
 - No hay auto-login admin ni fallback de desarrollo. Sin sesión OAuth2 válida,
   las rutas protegidas fallan cerrado.
+- `POST /api/v1/discord/runs/{id}/replay` (replay de entregas fallidas de un PR
+  run y liberación de un dispatch ambiguo) exige `config:write`, MFA TOTP
+  (`requireAdminMfa`) y mismo origen (`requireSameOrigin`), igual que los gates
+  de lanzamiento admin. Nunca arranca cómputo por sí mismo.
 
 ## Consecuencias
 

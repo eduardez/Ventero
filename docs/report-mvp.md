@@ -16,13 +16,30 @@ Fecha: 2026-12-31.
 - Contratos (`contracts/openapi/openapi.json`, JSON Schema), ejemplos, CI,
   documentación, ADRs e integración Discord DEV firmada (`/api/v1/discord/*` y
   `/ventero`).
+- Ejecución de PRs desde Discord (anexo 01): tablas `run_artifacts`, `runs`,
+  `run_events`, `run_deliveries`, `run_dispatch_intents` + secuencia
+  `run_display_seq` (migraciones `0005`/`0006`); `src/lib/server/runs/`
+  (parser, política de admisión, servicio, store, outbox de entregas, worker
+  `runLoopOnce()`); cliente GitHub App en `src/lib/server/github/client.ts`;
+  ruta `POST /api/v1/discord/runs/{id}/replay` (`config:write` + MFA +
+  same-origin); subcomandos `run pr:` / `status run:` / `cancel run:` /
+  `rerun run:`; despacho real solo con `VENTERO_RUNS_DISPATCH_ENABLED=true`.
+- Descubrimiento de workers ClearML: `syncClearmlWorkers()` en
+  `src/lib/server/workers/inventory.ts` con lectura en
+  `src/lib/server/clearml/workers.ts`, handler pg-boss
+  `ventero.worker-discovery`, preservando estados de política locales.
+- Máquina de estados ampliada: `WAITING_FOR_RESOURCES → TIMED_OUT` y
+  `STARTING → CANCELLING`.
 
 ## Verificación local
 
-- `bun run check`: 973 archivos, 0 errores, 0 warnings (SvelteKit).
+- `bun run check`: 999 archivos, 0 errores, 0 warnings (SvelteKit).
 - `bun run lint:types`: `tsc --noEmit` sin errores.
-- `bun run test`: 18 archivos, 87 tests (dominio, scheduler, admisión, nodos,
-  simulación, Discord/OAuth offline).
+- `bun run test`: 24 archivos, 109 tests (dominio, scheduler, admisión, nodos,
+  simulación, Discord/OAuth offline, PR runs: `run-parse`, `run-policy`,
+  `runs-format`, `runs-service`, `clearml-cancel-mapping`,
+  `clearml-workers`). `tests/node-db-flow.test.ts` (Postgres real) puede fallar
+  de forma intermitente en la suite paralela y pasa en solitario.
 - `bun run build`: build de producción con adapter-node.
 - Smoke API y navegador sobre servidor local con simulación activa (sin red
   externa): wizard `/jobs/new` con `Idempotency-Key` → `PENDING_REVIEW` →

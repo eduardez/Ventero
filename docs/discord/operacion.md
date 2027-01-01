@@ -40,3 +40,24 @@ registran en logs, documentos ni chat. Configuración local en `~/.config` o
 
 `bun run discord:commands:rollback` restaura las definiciones previamente
 gestionadas de la guild DEV y conserva comandos no gestionados.
+
+
+## PR runs
+
+- Estado operativo: `/ventero status run:<id>` o el hilo del run. La outbox
+  (`run_deliveries`) y la tabla de runs son la verdad; no se deduce éxito de
+  una respuesta HTTP a Discord.
+- Fallos de entrega permanentes (403/401, configuración ausente) quedan
+  `failed`; un admin puede reencolarlos con
+  `POST /api/v1/discord/runs/{id}/replay` (MFA + same-origin) sin duplicar
+  comentario ni hilo.
+- Intentos de despacho sin confirmar quedan `AMBIGUOUS` en
+  `run_dispatch_intents` y el run en `WAITING_REVIEW`. No se despachan de
+  nuevo automáticamente; comprobar la tarea en ClearML y liberar el intento.
+- Si el hilo está archivado, el worker lo desarchiva y se une antes de
+  publicar. Si falta el mensaje padre, la entrega queda degradada y no se crea
+  otro hilo silenciosamente.
+- Rollback: `VENTERO_RUNS_DISPATCH_ENABLED=false` y
+  `discord.submissions.enabled=false`; los runs abiertos se reconcilian sin
+  nuevos despachos.
+- Referencia completa: `docs/discord/github-clearml.md`.
