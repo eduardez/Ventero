@@ -15,7 +15,7 @@ flowchart LR
     API[API /api/v1]
     AUTH[Auth/RBAC + sesión]
     JOBS[Jobs service + estado]
-    SCHED[Scheduler determinista + pg-boss runtime]
+    SCHED[Runtime pg-boss + reconciliación; política local solo simulación]
     SIM[Simulación explícita dev]
     NODES[Servicio de nodos mTLS]
     RUNS[Runs service + worker]
@@ -24,7 +24,7 @@ flowchart LR
   end
   PG[(PostgreSQL)]
   CLEARML[ClearML OSS]
-  AGENT[Maritornes agent]
+  AGENT[Nodo Maritornes: identidad/inventario]
   GITHUB[GitHub API]
 
   UI --> API
@@ -53,9 +53,10 @@ flowchart LR
 
 ## Principios
 
-- **PostgreSQL como verdad**: jobs, reviews, intentos, reservas, configuración
-  versionada, auditoría y métricas viven en Postgres. ClearML solo se consulta o
-  se usa para encolar/parar tareas.
+- **PostgreSQL como verdad**: jobs, reviews, intentos, configuración versionada,
+  auditoría y métricas viven en Postgres; las tablas históricas de reservas se
+  conservan para auditoría. ClearML se consulta o se usa para encolar/parar
+  tareas y decide la asignación.
 - **Fail-closed**: sin sesión válida → 401; sin capability → 403; ClearML sin
   configurar o caído en modo real → 503 y el job no pasa a `QUEUED`.
   Discord caído ⇒ operaciones privilegiadas denegadas (`X-Discord-User-ID` jamás

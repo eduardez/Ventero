@@ -1,6 +1,21 @@
 # Reporte MVP — Ventero (cervantes-compute)
 
-Fecha: 2026-12-31.
+Fecha original: 2026-12-31. Revisión de integración: 2027-01-02.
+
+## Revisión 2027-01-02 — integración ClearML
+
+- ClearML es scheduler/gestor de colas/asignador; Ventero valida, persiste la
+  intención, encola la tarea del perfil revisado, consulta estado y publica;
+  no reserva workers ni elige GPU.
+- Maritornes instala, configura y supervisa `clearml-agent` como subproceso;
+  consentimiento, inventario y heartbeat con Ventero.
+- Verificado en cadena real de laboratorio (Israfel, GTX 1050, ClearML real,
+  GitHub App real): V-1187 y V-1188, una tarea ClearML por intento, CUDA por
+  UUID, comentario PR único y `eval_loss 4.72776460647583` validado.
+- Suite local: 28 archivos / 135 tests; CI de `main` `0392114` verde.
+- Riesgos abiertos: contenedor gestionado por ClearML conserva red,
+  `clearml.conf` y rootfs escribible; ClearML OSS sin RBAC por cola; Discord
+  real no ejercido; producción cerrada.
 
 ## Alcance entregado
 
@@ -35,7 +50,7 @@ Fecha: 2026-12-31.
 
 - `bun run check`: 999 archivos, 0 errores, 0 warnings (SvelteKit).
 - `bun run lint:types`: `tsc --noEmit` sin errores.
-- `bun run test`: 24 archivos, 109 tests (dominio, scheduler, admisión, nodos,
+- `bun run test` (histórico 2026-12-31): 24 archivos, 109 tests (dominio, scheduler, admisión, nodos,
   simulación, Discord/OAuth offline, PR runs: `run-parse`, `run-policy`,
   `runs-format`, `runs-service`, `clearml-cancel-mapping`,
   `clearml-workers`). `tests/node-db-flow.test.ts` (Postgres real) puede fallar
@@ -54,9 +69,10 @@ Fecha: 2026-12-31.
 ## Limitaciones aceptadas
 
 Ver `docs/limitations.md`. Riesgos principales: sesiones en memoria, sin fallback
-OAuth2 (falla cerrado), OAuth/GitHub/ClearML reales no
-contactados, Discord DEV sin piloto ni configuración de producción, simulación
-solo-dev y ausencia de suite E2E Playwright versionada. El chart Helm no
+OAuth2 (falla cerrado), OAuth2/Discord real no contactados (GitHub App y ClearML
+sí verificados en laboratorio; interacción Discord firmada solo offline),
+Discord DEV sin piloto ni configuración de producción, simulación solo-dev y
+ausencia de suite E2E Playwright versionada. El chart Helm no
 inyecta variables de interacciones, no tiene egress HTTPS a Discord y
 `/api/v1/discord/health` reporta `production_ready: false`.
 

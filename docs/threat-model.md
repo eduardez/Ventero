@@ -13,7 +13,9 @@
   verificación de `Origin` y `Idempotency-Key` en lanzamiento admin, TOTP si hay
   secreto configurado.
 - **API → ClearML**: credenciales técnicas por entorno; dispatch fail-closed;
-  nunca se encola sin reserva previa y transición válida.
+  una tarea por intento solo tras validación/transición válida, con intención de
+  despacho persistida y reconciliación por `attempt_marker`. ClearML decide la
+  asignación; Ventero no reserva workers.
 - **Nodo → API**: mTLS con certificados emitidos por CA interna, validación de
   huella contra `node_credentials`, revocación local independiente de Cloudflare.
 - **Proceso → PostgreSQL**: única fuente de verdad; transacciones para admisión
@@ -25,7 +27,7 @@
 |---|---|
 | Suplantación por cabecera `X-Discord-User-ID` | Jamás autentica; solo sesión firmada |
 | Dispatch sin ClearML configurado | 503 fail-closed (salvo simulación dev explícita) |
-| Reserva huérfana tras caída | Reconciliador libera reservas caducadas y marca intentos abandonados |
+| Intento ambiguo tras caída o respuesta perdida | Intención persistida en `run_dispatch_intents`; reconciliador consulta estado real y no reencola a ciegas |
 | Job duplicado por reintento de red | `Idempotency-Key` único por job con hash de payload |
 | Nodo revocado sigue operando | Revocación en `node_credentials` ⇒ 401 en siguiente petición |
 | Escalada de privilegios | `ROLE_CAPABILITIES` central; `jobs:launch:admin` solo admin |
@@ -36,7 +38,11 @@
 ## Riesgos aceptados en MVP
 
 - Aislamiento Docker insuficiente para código de terceros; perfiles altos
-  requieren revisión humana (`docs/limitations.md`).
+  requieren revisión humana (`docs/limitations.md`). El contenedor gestionado
+  por ClearML conserva red, `clearml.conf` montado y rootfs escribible; solo el
+  control CUDA directo se validó con `--network=none --read-only`.
+- ClearML OSS 2.0 no ofrece RBAC por cola: credenciales del agente pueden leer
+  tareas ajenas; riesgo abierto en ADR-0012.
 - Sesiones en memoria si hay más de una réplica.
 - Sin fallback de autenticación: la falta de OAuth2 o de sesión falla cerrado
   en todos los entornos.

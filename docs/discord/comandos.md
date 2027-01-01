@@ -20,7 +20,8 @@ Solo guild DEV, solo registro por `scripts/discord/commands.ts`.
 1. `/ventero submit template:<name> project:<project-id> params:"key=value"`.
 2. Revisar resumen y pulsar **Confirm submission** o **Discard**.
 3. La confirmación:
-   - reivindica el componente de forma atómica;
+   - reivindica el componente Discord de forma atómica (deduplicación de
+     interacción; no es un claim de ejecución de nodo);
    - revalida rol en vivo por REST;
    - comprueba kill switch, modo simulación, política de proyecto y hash del
      manifiesto;

@@ -52,7 +52,9 @@ Sin `SIMULATION_MODE` y sin ClearML configurado, dispatch devuelve 503.
   apagado y no se contacta GitHub ni ClearML.
 - Tests: `bun run test tests/run-parse.test.ts tests/run-policy.test.ts
   tests/runs-format.test.ts tests/runs-service.test.ts`
-  (`tests/clearml-cancel-mapping.test.ts` cubre el mapeo de cancelación).
+  (`tests/clearml-cancel-mapping.test.ts` cubre el mapeo de cancelación; la
+  suite completa es 28 archivos / 135 tests). ClearML asigna el worker: no hay
+  que reservar workers en Ventero.
 
 ## Tests y checks
 
