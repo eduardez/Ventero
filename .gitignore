@@ -19,6 +19,7 @@ playwright-report/
 
 # env & secrets
 .env
+.env_text
 .env.*
 !.env.example
 values-secret*.yaml
