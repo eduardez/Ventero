@@ -39,17 +39,14 @@ export function getClearMLConfig(): ClearMLConfig {
   return { baseUrl, accessKey, secretKey };
 }
 
-/** Accept either the plain payload or a `{ data: ... }` envelope. */
+/** Accept plain payloads or ClearML's `{ meta, data }` / `{ data }` envelope. */
 export function unwrap<T extends z.ZodTypeAny>(schema: T) {
   return z.preprocess((value) => {
-    if (
-      value &&
-      typeof value === 'object' &&
-      'data' in value &&
-      !Array.isArray(value) &&
-      Object.keys(value).length === 1
-    ) {
-      return (value as Record<string, unknown>).data;
+    if (value && typeof value === 'object' && !Array.isArray(value) && 'data' in value) {
+      const keys = Object.keys(value);
+      if (keys.length === 1 || (keys.length === 2 && 'meta' in value)) {
+        return (value as Record<string, unknown>).data;
+      }
     }
     return value;
   }, schema);
