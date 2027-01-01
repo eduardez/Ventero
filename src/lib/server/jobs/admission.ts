@@ -55,6 +55,8 @@ export interface AdmissionContext {
   project?: string;
   environment?: string;
   official?: boolean;
+  /** Trusted PR policy output, never copied from the submitted manifest. */
+  reviewedImage?: { image: string; digest: string };
 }
 
 export interface AdmissionResult {
@@ -72,7 +74,7 @@ export function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
 }
 
-export function admissionPayloadHash(input: Omit<AdmissionInput, never>): string {
+export function admissionPayloadHash(input: AdmissionInput & Pick<AdmissionContext, 'reviewedImage'>): string {
   return createHash('sha256').update(canonicalJson(input)).digest('hex');
 }
 
@@ -143,7 +145,12 @@ export async function resolveAdmission(input: AdmissionInput) {
 export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Promise<AdmissionResult> {
   const project = input.project?.trim() || ctx.project?.trim() || '';
   if (!project) throw error(422, 'project is required');
-  const bodyHash = admissionPayloadHash(input);
+  const reviewed = ctx.reviewedImage;
+  if (reviewed && (ctx.origin !== 'DISCORD_RUN' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(reviewed.image)
+    || !/^sha256:[0-9a-f]{64}$/.test(reviewed.digest))) {
+    throw error(422, 'Invalid reviewed PR image or digest');
+  }
+  const bodyHash = reviewed ? admissionPayloadHash({ ...input, reviewedImage: reviewed }) : admissionPayloadHash(input);
   if (ctx.idempotencyKey) {
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(ctx.idempotencyKey)) {
       throw error(422, 'Idempotency-Key must be 8-128 chars of [A-Za-z0-9._:-]');
@@ -182,8 +189,8 @@ export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Pr
         manifest_hash: parsed.hash,
         kind: m.kind,
         trust_profile: trustProfile,
-        image: parsed.image,
-        image_digest: parsed.digest,
+        image: reviewed?.image ?? parsed.image,
+        image_digest: reviewed?.digest ?? parsed.digest,
         owner_discord_user_id: ctx.actor,
         guild_id: ctx.guildId,
         state: 'PENDING_REVIEW',
@@ -212,7 +219,9 @@ export async function admitJob(input: AdmissionInput, ctx: AdmissionContext): Pr
         .from(jobs)
         .where(eq(jobs.idempotency_key, ctx.idempotencyKey as string))
         .limit(1);
-      if (raced) return { row: raced, replayed: true };
+      if (raced && raced.owner_discord_user_id === ctx.actor && JSON.parse(raced.manifest_json).admission_hash === bodyHash) {
+        return { row: raced, replayed: true };
+      }
       throw error(409, 'job admission conflicted; retry');
     }
 

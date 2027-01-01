@@ -12,6 +12,14 @@ import { desc, eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { configRevisions } from '$lib/db/schema';
 import type { Role } from '$lib/schemas/domain';
+import type { ExecutionMode } from '$lib/server/execution/mode';
+
+/** Configured run mode: canonical ClearML or explicit DEV simulation. Maritornes is never a mode. */
+export type RunExecutionMode = ExecutionMode;
+
+export function isRunExecutionMode(value: unknown): value is RunExecutionMode {
+  return value === 'simulation' || value === 'clearml';
+}
 
 export interface RunProfile {
   name: string;
@@ -28,7 +36,7 @@ export interface RunProfile {
   maxRuntimeMinutes: number;
   gpuClass: string;
   clearMlQueue: string;
-  executionMode: 'simulation' | 'clearml' | 'maritornes';
+  executionMode: RunExecutionMode;
   baseline?: Record<string, number>;
   primaryMetric?: string;
   metricComparable?: boolean;
@@ -46,7 +54,7 @@ export interface RunProjectBinding {
   approvedProfile: string;
   approvedProfileVersion: string;
   budgetMinutes: number;
-  executionMode: 'simulation' | 'clearml' | 'maritornes';
+  executionMode: RunExecutionMode;
   allowedRoles: Role[];
   maxActiveRuns: number;
 }
@@ -87,12 +95,15 @@ export async function loadRunProfiles(): Promise<RunProfile[]> {
       r.entrypoint.includes('..') ||
       typeof r.evaluationContract !== 'string' ||
       typeof r.gpuClass !== 'string' ||
-      typeof r.clearMlQueue !== 'string'
+      typeof r.clearMlQueue !== 'string' ||
+      !r.clearMlQueue.trim()
     ) {
       continue;
     }
+    // Only canonical ClearML or explicit DEV simulation. Legacy `maritornes`
+    // config rows fail closed and need a new reviewed revision.
     const mode = r.executionMode;
-    if (mode !== 'simulation' && mode !== 'clearml' && mode !== 'maritornes') continue;
+    if (!isRunExecutionMode(mode)) continue;
     const resourcesRaw = r.resources && typeof r.resources === 'object' ? (r.resources as Record<string, unknown>) : {};
     const cpu = Number(resourcesRaw.cpu ?? 0);
     const ram = Number(resourcesRaw.ram_gb ?? 0);
@@ -161,7 +172,7 @@ export async function loadRunProjectBindings(): Promise<RunProjectBinding[]> {
       !githubInstallationId ||
       !approvedProfile ||
       !approvedProfileVersion ||
-      (mode !== 'simulation' && mode !== 'clearml' && mode !== 'maritornes')
+      !isRunExecutionMode(mode)
     ) {
       continue;
     }
@@ -192,13 +203,8 @@ export async function loadRunProjectBindings(): Promise<RunProjectBinding[]> {
   return out;
 }
 
-export async function matchRunProject(guildId: string, channelId: string): Promise<RunProjectBinding | null> {
-  const bindings = await loadRunProjectBindings();
-  return bindings.find((b) => b.guildId === guildId && b.channelId === channelId) ?? null;
-}
-
 export function profileForBinding(bindings: RunProjectBinding, profiles: readonly RunProfile[]): RunProfile | null {
-  return (
+  const found =
     profiles.find(
       (p) =>
         p.name === bindings.approvedProfile &&
@@ -206,6 +212,12 @@ export function profileForBinding(bindings: RunProjectBinding, profiles: readonl
         p.repositoryId === bindings.repositoryId &&
         p.githubInstallationId === bindings.githubInstallationId &&
         p.executionMode === bindings.executionMode,
-    ) ?? null
-  );
+    ) ?? null;
+  if (found && (!found.clearMlQueue.trim() || !isRunExecutionMode(found.executionMode))) return null;
+  return found;
+}
+
+export async function matchRunProject(guildId: string, channelId: string): Promise<RunProjectBinding | null> {
+  const bindings = await loadRunProjectBindings();
+  return bindings.find((b) => b.guildId === guildId && b.channelId === channelId) ?? null;
 }

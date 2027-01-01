@@ -6,7 +6,7 @@ ClearML OSS deployment (namespace `clearml`, chart 7.15.0, Server 2.0) through
 its API, without reinstalling or modifying the deployment.
 
 Status: full-stack TypeScript/SvelteKit MVP with ClearML REST adapters,
-deterministic scheduler, fail-closed dispatch through ClearML, and an explicit
+fail-closed dispatch to ClearML-managed queues and an explicit
 development-only simulation backend. Discord OAuth2 and signed `/ventero`
 interactions are implemented for the DEV guild; production Discord interactions
 remain disabled until a pilot ADR and production configuration exist. PR
@@ -33,8 +33,8 @@ slice with a GitHub App client and a transactional delivery outbox.
 | path | contents |
 |---|---|
 | `src/routes/(dashboard)/` | Pages: overview, workers, jobs (+ wizard and detail), queues, nodes, enroll, integrations, settings, users, audit, playground |
-| `src/routes/api/v1/` | API: auth, overview, workers (+ actions), jobs (+ logs/metrics/artifacts/actions), attempts (+ start/lease/finish/events/artifacts), queue, scheduling/simulate, config (+ rollback), reviews, integrations (+ test-connection), users, audit, nodes (+ revoke), enroll, node, outbox, uploads/[token], health, Discord interactions/config/health, `discord/runs/[id]/replay` |
-| `src/lib/server/` | Auth/RBAC/MFA, Discord OAuth2 + signed interactions, deterministic scheduler + pg-boss runtime, ClearML REST client + worker discovery, GitHub App client, PR runs service/worker/outbox, dev simulation, mTLS nodes, audit |
+| `src/routes/api/v1/` | API: auth, overview, workers (+ actions), jobs (+ logs/metrics/artifacts/actions), attempts (+ finish/events/artifacts), queue, scheduling/simulate, config (+ rollback), reviews, integrations (+ test-connection), users, audit, nodes (+ revoke), enroll, node (heartbeat/inventory/reconcile/renew), outbox, uploads/[token], health, Discord interactions/config/health, `discord/runs/[id]/replay` |
+| `src/lib/server/` | Auth/RBAC/MFA, Discord OAuth2 + signed interactions, pg-boss reconciliation, ClearML REST client + worker discovery, GitHub App client, PR runs service/worker/outbox, dev simulation, mTLS nodes, audit |
 | `src/lib/db/schema.ts` | Drizzle PostgreSQL schema; SQL migrations in `drizzle/` (0000–0006, the runs tables in 0005/0006) |
 | `contracts/` | OpenAPI contract and JSON Schema for the manifest |
 | `docs/` | Architecture, ADRs, roadmap, threat model, limitations, guides, MVP report |

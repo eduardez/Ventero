@@ -256,14 +256,14 @@ export async function startThreadFromMessage(
       { method: 'POST', body: { name: trimmed, auto_archive_duration: 1440 }, fetchImpl },
     );
   } catch (e) {
-    // Existing thread for the same parent message: list active threads and recover it.
-    if (e instanceof DiscordRestError && e.status === 400) {
-      const channel = await discordRest<{ threads?: DiscordMessage[] }>(`/channels/${channelId}/threads/active`, {
+    // A public thread started from a message shares the message's snowflake.
+    // parent_id is the channel, not the message. Never adopt another thread.
+    if (e instanceof DiscordRestError && e.code === '160004') {
+      const thread = await discordRest<DiscordMessage & { parent_id: string }>(`/channels/${messageId}`, {
         botToken,
         fetchImpl,
-      }).catch(() => null);
-      const found = channel?.threads?.find((t) => (t as unknown as { parent_id?: string }).parent_id === messageId);
-      if (found) return found;
+      });
+      if (thread.id === messageId && thread.parent_id === channelId) return thread;
     }
     throw e;
   }

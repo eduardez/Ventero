@@ -51,7 +51,7 @@ export async function getProjectByName(
   return projects.find((p) => p.name === name) ?? null;
 }
 
-const createProjectResponseSchema = unwrap(z.object({ id: z.string() }).loose());
+const createProjectResponseSchema = unwrap(z.object({ id: z.string().min(1) }).loose());
 
 export async function createProject(
   name: string,
@@ -59,7 +59,7 @@ export async function createProject(
 ): Promise<ClearMLProject> {
   const created = await client.request(
     'projects.create',
-    { project_name: name },
+    { name },
     createProjectResponseSchema
   );
   return { id: created.id, name, description: null, default_output_destination: null };

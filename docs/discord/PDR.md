@@ -63,7 +63,9 @@ Ver `docs/discord/pruebas.md` y `docs/discord/evidencias/`.
    `WAITING_REVIEW` con motivo y **no** crea job ni tarea ClearML.
 4. Si todo pasa, se admite un único run activo por
    `(proyecto, repositorio, PR, SHA, perfil, modo)` y se despacha una tarea
-   ClearML por intento (o la simulación explícita en DEV). Un duplicado
+   ClearML por intento (o la simulación explícita en DEV). Solo ClearML elige
+   el agente que consume de la cola del perfil aprobado. Maritornes controla
+   localmente el subproceso ClearML Agent, no reclama jobs de Ventero. Un duplicado
    devuelve el hilo existente; un resultado terminal se devuelve sin reejecutar
    salvo `/ventero rerun run:<id>` explícito.
 5. El hilo de Discord y el comentario público en el PR se crean desde una

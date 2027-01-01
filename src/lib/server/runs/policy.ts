@@ -22,11 +22,18 @@ export interface PolicyDecision {
   remediation: string | null;
 }
 
+export interface ApprovedArtifact {
+  id: string;
+  image_digest: string;
+  entrypoint: string;
+  commit_sha: string;
+}
+
 export interface PolicyInput {
   pr: GitHubPr;
   binding: RunProjectBinding;
   profile: RunProfile | null;
-  artifact: { id: string; image_digest: string } | null;
+  artifact: ApprovedArtifact | null;
 }
 
 export function evaluatePrPolicy(input: PolicyInput): PolicyDecision {
@@ -87,12 +94,28 @@ export function evaluatePrPolicy(input: PolicyInput): PolicyDecision {
       remediation: `Request approval for the executable artifact built from ${pr.head.sha.slice(0, 7)}. No GPU allocated.`,
     };
   }
+  if (artifact.commit_sha !== pr.head.sha) {
+    return {
+      allowed: false,
+      stage: 'artifact',
+      reason: 'Approved artifact was built from a different commit than the pull request head.',
+      remediation: 'Build and request approval for the exact PR head SHA.',
+    };
+  }
   if (artifact.image_digest !== profile.imageDigest) {
     return {
       allowed: false,
       stage: 'artifact',
       reason: 'Approved artifact digest does not match the profile pinned image digest.',
       remediation: 'Rebuild against the reviewed image digest and request review.',
+    };
+  }
+  if (artifact.entrypoint !== profile.entrypoint) {
+    return {
+      allowed: false,
+      stage: 'artifact',
+      reason: 'Approved artifact entrypoint does not match the profile approved entrypoint.',
+      remediation: 'Approve the artifact with the reviewed entrypoint and request review.',
     };
   }
   return { allowed: true, stage: 'admitted', reason: null, remediation: null };
@@ -102,11 +125,12 @@ export async function findApprovedArtifact(
   profile: RunProfile,
   repositoryId: string,
   commitSha: string,
-): Promise<{ id: string; image_digest: string } | null> {
+): Promise<ApprovedArtifact | null> {
   const rows = await db
     .select({
       id: runArtifacts.id,
       image_digest: runArtifacts.image_digest,
+      commit_sha: runArtifacts.commit_sha,
       provenance: runArtifacts.provenance,
     })
     .from(runArtifacts)
@@ -128,9 +152,16 @@ export async function findApprovedArtifact(
     if (
       prov.build_commit_sha === commitSha &&
       typeof prov.image_digest === 'string' &&
-      prov.image_digest === row.image_digest
+      prov.image_digest === row.image_digest &&
+      typeof prov.entrypoint === 'string' &&
+      prov.entrypoint === profile.entrypoint
     ) {
-      return { id: row.id, image_digest: row.image_digest };
+      return {
+        id: row.id,
+        image_digest: row.image_digest,
+        entrypoint: prov.entrypoint,
+        commit_sha: row.commit_sha,
+      };
     }
   }
   return null;

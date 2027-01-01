@@ -169,7 +169,7 @@ async function seedFixtures(tag: string, headSha: string) {
     imageDigest,
     codeRevision: headSha,
     entrypoint: 'eval.py',
-    dataset: 'toy',
+    dataset: 'synthetic-grid',
     evaluationContract: 'v1',
     resources: { cpu: 2, ram_gb: 4, gpu: 1 },
     maxRuntimeMinutes: 5,
@@ -232,7 +232,7 @@ async function seedFixtures(tag: string, headSha: string) {
       profile.version,
       headSha,
       imageDigest,
-      JSON.stringify({ build_commit_sha: headSha, image_digest: imageDigest, builder: 'vitest' }),
+      JSON.stringify({ build_commit_sha: headSha, image_digest: imageDigest, entrypoint: 'eval.py', builder: 'vitest' }),
     ],
   );
   return { profile, repo, workerId: worker.rows[0].id as string, artifactId: artifact.rows[0].id as string, imageDigest };
@@ -344,9 +344,12 @@ describe('PR run vertical slice', () => {
       expect((await findApprovedArtifact(fixture.profile, '101', headSha))?.id).toBe(fixture.artifactId);
       expect(runProfileDigest(fixture.profile)).toHaveLength(64);
 
-      // One job, one simulated task, active uniqueness.
-      const jobs = await client.query('select id, state from jobs where id = $1', [run.job_id]);
+      // One job, one simulated task, active uniqueness; reviewed profile image
+      // and digest are persisted (never taken from the submitted manifest).
+      const jobs = await client.query('select id, state, image, image_digest from jobs where id = $1', [run.job_id]);
       expect(jobs.rowCount).toBe(1);
+      expect(jobs.rows[0].image).toBe(fixture.profile.image);
+      expect(jobs.rows[0].image_digest).toBe(fixture.profile.imageDigest);
       const attempts = await client.query('select backend, external_id from job_attempts where job_id = $1', [run.job_id]);
       expect(attempts.rows).toHaveLength(1);
       expect(attempts.rows[0].backend).toBe('simulation');

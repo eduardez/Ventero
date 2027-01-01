@@ -13,7 +13,8 @@ export class ClearMLError extends Error {
     message: string,
     readonly status: number | null = null,
     readonly endpoint: string = '',
-    readonly body: unknown = null
+    readonly body: unknown = null,
+    readonly taskId: string | null = null
   ) {
     super(message);
     this.name = 'ClearMLError';

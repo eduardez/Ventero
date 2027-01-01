@@ -7,7 +7,8 @@
  */
 
 import { z } from 'zod';
-import { ClearMLClient, getClearMLClient, unwrap } from './client';
+import { ClearMLError, ClearMLClient, getClearMLClient, unwrap } from './client';
+import { getOrCreateProject } from './projects';
 import type { JobState } from '$lib/schemas/domain';
 
 export const CLEARML_TASK_STATUSES = [
@@ -104,10 +105,19 @@ export type ClearMLTask = z.infer<typeof clearmlTaskSchema>;
 
 const taskResponseSchema = unwrap(z.object({ task: clearmlTaskSchema }).loose());
 const taskListResponseSchema = unwrap(z.object({ tasks: z.array(clearmlTaskSchema) }).loose());
-const idResponseSchema = unwrap(z.object({ id: z.string() }).loose());
+const idResponseSchema = unwrap(z.object({ id: z.string().min(1) }).loose());
+const enqueueResponseSchema = unwrap(
+  z.object({
+    queued: z.number().int().nullable().optional(),
+    updated: z.number().int().nullable().optional(),
+  }).loose()
+);
 const looseTaskMutationSchema = unwrap(
   z.union([z.object({ task: clearmlTaskSchema }).loose(), clearmlTaskSchema, z.record(z.string(), z.unknown())])
 );
+
+export type TaskContainer = Record<string, unknown> & { image?: string };
+export type TaskScript = Record<string, unknown> & { entry_point?: string };
 
 export interface CreateTaskParams {
   name: string;
@@ -115,20 +125,27 @@ export interface CreateTaskParams {
   task_type?: string;
   comment?: string;
   tags?: string[];
-  container?: Record<string, unknown>;
-  script?: Record<string, unknown>;
+  container?: TaskContainer;
+  script?: TaskScript;
 }
 
+/**
+ * Create a ClearML task with an explicit project ID and executable container/script.
+ * `projects.create` takes `name`; `tasks.create` takes the resolved project ID.
+ */
 export async function createTask(
   params: CreateTaskParams,
   client: ClearMLClient = getClearMLClient()
 ): Promise<ClearMLTask> {
-  // `tasks.create` returns { id } (not the full object); fetch the record after.
+  const projectName = params.project?.trim() || process.env.CLEARML_PROJECT || 'cervantes-compute';
+  if (!projectName) throw new ClearMLError('ClearML project name is required', 400, 'projects.create');
+  const project = await getOrCreateProject(projectName, client);
+  if (!project?.id) throw new ClearMLError(`ClearML project not found: ${projectName}`, 404, 'projects.get_all');
   const created = await client.request(
     'tasks.create',
     {
       name: params.name,
-      project_name: params.project,
+      project: project.id,
       type: params.task_type ?? 'training',
       comment: params.comment,
       tags: params.tags,
@@ -137,8 +154,21 @@ export async function createTask(
     },
     idResponseSchema
   );
-  const task = await getTask(created.id, client);
-  if (!task) throw new Error(`ClearML task ${created.id} disappeared after create`);
+  if (!created.id.trim()) throw new ClearMLError('ClearML tasks.create returned empty task id', 502, 'tasks.create');
+  // `tasks.create` returns { id } (not the full object); fetch the record after.
+  // Preserve the created id on failure so dispatch marks the intent AMBIGUOUS.
+  let task: ClearMLTask | null;
+  try {
+    task = await getTask(created.id, client);
+  } catch (e) {
+    const status = e instanceof ClearMLError ? e.status : null;
+    const body = e instanceof ClearMLError ? e.body : null;
+    const message = e instanceof Error ? e.message : String(e);
+    throw new ClearMLError(message, status, 'tasks.get_by_id', body, created.id);
+  }
+  if (!task) {
+    throw new ClearMLError(`ClearML task ${created.id} disappeared after create`, 502, 'tasks.create', null, created.id);
+  }
   return task;
 }
 
@@ -159,17 +189,17 @@ export async function cloneTask(
     'tasks.clone',
     {
       task: params.task,
-      name: params.name,
-      project_name: params.project,
-      tags: params.tags,
-      comment: params.comment,
+      new_task_name: params.name,
+      new_task_project: params.project,
+      new_task_tags: params.tags,
+      new_task_comment: params.comment,
       // callers own template sanitization; keep depth explicit for recipe cloning
       clone_task: true,
     },
     idResponseSchema
   );
   const task = await getTask(cloned.id, client);
-  if (!task) throw new Error(`ClearML task ${cloned.id} disappeared after clone`);
+  if (!task) throw new ClearMLError(`ClearML task ${cloned.id} disappeared after clone`, 502, 'tasks.create');
   return task;
 }
 
@@ -202,7 +232,7 @@ export async function listTasks(
   const result = await client.request(
     'tasks.get_all',
     {
-      project_name: params.project,
+      ...(params.project ? { project_name: params.project } : {}),
       name: params.name,
       tags: params.tags,
       status: params.status,
@@ -219,7 +249,14 @@ export async function enqueueTask(
   queueId: string,
   client: ClearMLClient = getClearMLClient()
 ): Promise<void> {
-  await client.request('tasks.enqueue', { task: taskId, queue: queueId }, looseTaskMutationSchema);
+  const result = await client.request(
+    'tasks.enqueue',
+    { task: taskId, queue: queueId },
+    enqueueResponseSchema
+  );
+  if (result.queued !== 1) {
+    throw new ClearMLError('ClearML tasks.enqueue did not acknowledge task', 502, 'tasks.enqueue', result);
+  }
 }
 
 export async function dequeueTask(

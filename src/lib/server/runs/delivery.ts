@@ -12,11 +12,13 @@
  * Last: 2027-01-01
  */
 
-import { and, eq } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { runDeliveries, runs } from '$lib/db/schema';
+import { runDeliveries, runEvents, runs } from '$lib/db/schema';
 import {
   DiscordRestError,
+  discordRest,
   editChannelMessage,
   getChannelMessage,
   joinThread,
@@ -35,6 +37,7 @@ import {
   summarizeMetrics,
 } from './format';
 import {
+  TERMINAL_EXECUTION_STATES,
   claimNextDelivery,
   listRunEvents,
   markDeliveryFailed,
@@ -68,29 +71,86 @@ function profileForRun(run: RunRowLike, profiles: RunProfile[]): RunProfile | nu
   );
 }
 
-async function displayFor(run: RunRowLike) {
+class DeliveryClaimLost extends Error {}
+
+const TERMINAL_STATES: readonly string[] = TERMINAL_EXECUTION_STATES;
+const EVENT_STATES: Record<string, string> = {
+  'run.authorized': 'PENDING',
+  'run.queued': 'QUEUED',
+  'run.running': 'RUNNING',
+  'run.completed': 'COMPLETED',
+  'run.cancelled': 'CANCELLED',
+  'run.failed': 'FAILED',
+};
+
+function stateForEvent(event: { kind: string; detail: unknown } | null): string | null {
+  if (!event) return null;
+  if (event.kind === 'policy.blocked') return 'FAILED';
+  if (event.kind === 'run.failed') {
+    const detail = (event.detail ?? {}) as Record<string, unknown>;
+    if (typeof detail.state === 'string' && TERMINAL_STATES.includes(detail.state)) return detail.state;
+  }
+  return EVENT_STATES[event.kind] ?? null;
+}
+
+function isTerminalEvent(event: { kind: string; detail: unknown } | null): boolean {
+  const state = stateForEvent(event);
+  return state !== null && TERMINAL_STATES.includes(state);
+}
+
+async function eventForDelivery(runId: string, seq: number) {
+  const [event] = await db
+    .select()
+    .from(runEvents)
+    .where(and(eq(runEvents.run_id, runId), eq(runEvents.seq, seq)))
+    .limit(1);
+  return event ?? null;
+}
+
+/**
+ * Render a delivery with the state it represents, not the run's latest state.
+ * Draining a backlog after completion must not turn every queued milestone into
+ * another identical terminal message.
+ */
+async function displayFor(run: RunRowLike, delivery?: RunDeliveryRow) {
   const events = await listRunEvents(run.id, 40);
-  const result = (run.result ?? {}) as Record<string, unknown>;
-  const metricsRaw = result.metrics && typeof result.metrics === 'object' ? (result.metrics as Record<string, number>) : {};
+  const event = delivery ? await eventForDelivery(run.id, delivery.seq) : null;
+  const state = stateForEvent(event) ?? run.execution_state;
+  const terminal = TERMINAL_STATES.includes(state);
+  const snapshot: RunRowLike = event
+    ? {
+        ...run,
+        execution_state: state,
+        updated_at: event.created_at,
+        terminal_at: terminal ? (run.terminal_at ?? event.created_at) : event.created_at,
+        result: terminal ? run.result : ({} as RunRowLike['result']),
+      }
+    : run;
+  const result = (snapshot.result ?? {}) as Record<string, unknown>;
+  const metricsRaw =
+    terminal && result.metrics && typeof result.metrics === 'object'
+      ? (result.metrics as Record<string, number>)
+      : {};
   const profiles = await loadRunProfiles();
-  const profile = profileForRun(run, profiles);
+  const profile = profileForRun(snapshot, profiles);
   const metrics = summarizeMetrics(
     metricsRaw,
     profile?.primaryMetric,
     profile?.baseline,
     profile?.metricComparable === true,
   );
-  const latestIssue =
-    typeof result.latest_issue === 'string'
+  const latestIssue = terminal
+    ? typeof result.latest_issue === 'string'
       ? result.latest_issue
       : typeof run.reason === 'string'
         ? run.reason
-        : null;
+        : null
+    : null;
   return {
-    run,
-    state: run.execution_state,
+    run: snapshot,
+    state,
     latestIssue,
-    events,
+    events: delivery ? events.filter((e) => e.seq <= delivery.seq) : events,
     metrics,
     result,
   };
@@ -118,6 +178,27 @@ function retryDelayMs(attempts: number): number {
 }
 
 /**
+ * Discord stores only the first 25 nonce characters. Terminal deliveries share
+ * one nonce per run so duplicate terminal rows cannot post twice. Keep the
+ * historical per-seq nonce when it fits (also read it on terminal retries for
+ * messages posted before this change); hash longer seqs so truncation cannot
+ * collide.
+ */
+function threadNonce(runId: string, seq: number, terminal: boolean): string {
+  if (terminal) return `vrun-${runId.slice(0, 16)}-end`;
+  const legacy = `vrun-${runId.slice(0, 16)}-t${seq}`;
+  if (legacy.length <= 25) return legacy;
+  const digest = createHash('sha256').update(`${runId}:${seq}`).digest('hex').slice(0, 12);
+  return `vt-${seq.toString(36)}-${digest}`;
+}
+
+/** Historical nonce used by terminal messages posted before the shared suffix. */
+function legacyThreadNonce(runId: string, seq: number): string | null {
+  const legacy = `vrun-${runId.slice(0, 16)}-t${seq}`;
+  return legacy.length <= 25 ? legacy : null;
+}
+
+/**
  * Post with idempotency: Discord may have accepted a message whose response was
  * lost. List recent channel messages and reuse one carrying the same nonce
  * before posting again.
@@ -128,10 +209,13 @@ async function postMessageOnce(
   content: string,
   nonce: string,
   fetchImpl?: typeof fetch,
+  recoveryNonces: string[] = [],
 ): Promise<DiscordMessage> {
+  const wireNonce = nonce.slice(0, 25);
+  const recovery = recoveryNonces.map((value) => value.slice(0, 25));
   try {
     const recent = await discordListChannelMessages(botToken, channelId, fetchImpl);
-    const found = recent.find((m) => m.nonce === nonce);
+    const found = recent.find((m) => m.nonce === wireNonce || (m.nonce !== undefined && recovery.includes(m.nonce)));
     if (found) return found;
   } catch {
     // Listing is best-effort; a failed list must not block an idempotent post.
@@ -144,8 +228,53 @@ async function discordListChannelMessages(
   channelId: string,
   fetchImpl?: typeof fetch,
 ): Promise<DiscordMessage[]> {
-  const { discordRest } = await import('$lib/server/discord/rest');
   return discordRest<DiscordMessage[]>(`/channels/${channelId}/messages?limit=50`, { botToken, fetchImpl });
+}
+
+async function sentTerminalDelivery(
+  runId: string,
+  destination: string,
+  excludeId: string,
+): Promise<{ id: string; remoteId: string | null } | null> {
+  const [row] = await db
+    .select({ id: runDeliveries.id, remoteId: runDeliveries.remote_id })
+    .from(runDeliveries)
+    .where(
+      and(
+        eq(runDeliveries.run_id, runId),
+        eq(runDeliveries.destination, destination),
+        eq(runDeliveries.status, 'sent'),
+        sql`(${runDeliveries.kind} = 'terminal' or ${runDeliveries.seq} in (select seq from run_events where run_id = ${runId} and kind in ('run.completed', 'run.failed', 'run.cancelled', 'policy.blocked')))`,
+        ne(runDeliveries.id, excludeId),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Serialize remote writes per run+backend across workers and re-check the
+ * current claim, so a worker whose lease expired cannot post/edit after a
+ * concurrent drain already took over.
+ */
+async function withDeliveryLock<T>(
+  delivery: RunDeliveryRow,
+  scope: 'discord' | 'github',
+  send: () => Promise<T>,
+): Promise<T> {
+  const key = `run-delivery:${delivery.run_id}:${scope}`;
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+    const [current] = await tx
+      .select({ status: runDeliveries.status, attempts: runDeliveries.attempts })
+      .from(runDeliveries)
+      .where(eq(runDeliveries.id, delivery.id))
+      .limit(1);
+    if (!current || current.status !== 'claimed' || current.attempts !== delivery.attempts) return null;
+    return { value: await send() };
+  });
+  if (!result) throw new DeliveryClaimLost('delivery claim was superseded');
+  return result.value;
 }
 
 /** Recover a lost Discord thread id from the parent message before creating a new one. */
@@ -153,6 +282,7 @@ async function ensureThread(
   run: RunRowLike,
   content: string,
   deps: DeliveryDeps,
+  delivery: RunDeliveryRow,
 ): Promise<{ threadId: string; parentMessageId: string; created: boolean }> {
   const { cfg, fetchImpl } = apiConfig(deps.fetchImpl);
   if (run.thread_id) {
@@ -171,24 +301,20 @@ async function ensureThread(
   if (run.parent_message_id) {
     const parent = await getChannelMessage(cfg.botToken, run.channel_id, run.parent_message_id, fetchImpl);
     if (parent) {
-      const thread = await startThreadFromMessage(
-        cfg.botToken,
-        run.channel_id,
-        run.parent_message_id,
-        run.thread_name,
-        fetchImpl,
+      const thread = await withDeliveryLock(delivery, 'discord', () =>
+        startThreadFromMessage(cfg.botToken, run.channel_id, run.parent_message_id!, run.thread_name, fetchImpl),
       );
       return { threadId: thread.id, parentMessageId: run.parent_message_id, created: true };
     }
+    throw new DiscordRestError('Discord parent message is missing or inaccessible', 404);
   }
-  // Lost parent message: post a new parent with a stable nonce, then thread from it.
-  const parent = await postMessageOnce(cfg.botToken, run.channel_id, content, `vrun-${run.id.slice(0, 16)}-p`, fetchImpl);
-  const thread = await startThreadFromMessage(
-    cfg.botToken,
-    run.channel_id,
-    parent.id,
-    run.thread_name,
-    fetchImpl,
+  // Persist the parent before creating its thread so a retry can recover it.
+  const parent = await withDeliveryLock(delivery, 'discord', () =>
+    postMessageOnce(cfg.botToken, run.channel_id, content, `vrun-${run.id.slice(0, 16)}-p`, fetchImpl),
+  );
+  await db.update(runs).set({ parent_message_id: parent.id, updated_at: new Date() }).where(eq(runs.id, run.id));
+  const thread = await withDeliveryLock(delivery, 'discord', () =>
+    startThreadFromMessage(cfg.botToken, run.channel_id, parent.id, run.thread_name, fetchImpl),
   );
   return { threadId: thread.id, parentMessageId: parent.id, created: true };
 }
@@ -197,9 +323,10 @@ async function updateParent(
   run: RunRowLike,
   content: string,
   deps: DeliveryDeps,
+  delivery: RunDeliveryRow,
 ): Promise<string> {
   const { cfg, fetchImpl } = apiConfig(deps.fetchImpl);
-  const thread = await ensureThread(run, content, deps);
+  const thread = await ensureThread(run, content, deps, delivery);
   if (thread.created) {
     await db
       .update(runs)
@@ -207,7 +334,10 @@ async function updateParent(
       .where(eq(runs.id, run.id));
   }
   try {
-    await editChannelMessage(cfg.botToken, run.channel_id, thread.parentMessageId, content, { fetchImpl });
+    await withDeliveryLock(delivery, 'discord', async () => {
+      if (await sentTerminalDelivery(run.id, 'discord.parent', delivery.id)) return;
+      await editChannelMessage(cfg.botToken, run.channel_id, thread.parentMessageId, content, { fetchImpl });
+    });
   } catch (e) {
     if (e instanceof DiscordRestError && e.status === 404) {
       // Parent deleted: show degraded delivery; do not create a replacement silently.
@@ -219,13 +349,14 @@ async function updateParent(
 }
 
 async function deliverThread(run: RunRowLike, delivery: RunDeliveryRow, deps: DeliveryDeps): Promise<string | null> {
-  const display = await displayFor(run);
+  const display = await displayFor(run, delivery);
   const content = renderThreadMilestone(display);
+  const terminal = delivery.kind === 'terminal' || TERMINAL_STATES.includes(display.state);
   const { cfg, fetchImpl } = apiConfig(deps.fetchImpl);
   const existing = await db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
   let current = existing[0] ?? run;
   if (!current.thread_id) {
-    const thread = await ensureThread(current, content, deps);
+    const thread = await ensureThread(current, content, deps, delivery);
     await db
       .update(runs)
       .set({ parent_message_id: thread.parentMessageId, thread_id: thread.threadId, updated_at: new Date() })
@@ -235,8 +366,21 @@ async function deliverThread(run: RunRowLike, delivery: RunDeliveryRow, deps: De
   try {
     await unarchiveThread(cfg.botToken, current.thread_id!, fetchImpl);
     await joinThread(cfg.botToken, current.thread_id!, fetchImpl);
-    const msg = await postMessageOnce(cfg.botToken, current.thread_id!, content, `vrun-${run.id.slice(0, 16)}-t${delivery.seq}`, fetchImpl);
-    return msg.id;
+    return await withDeliveryLock(delivery, 'discord', async () => {
+      const sentTerminal = await sentTerminalDelivery(run.id, 'discord.thread', delivery.id);
+      if (sentTerminal) return sentTerminal.remoteId;
+      const msg = await postMessageOnce(
+        cfg.botToken,
+        current.thread_id!,
+        content,
+        threadNonce(run.id, delivery.seq, terminal),
+        fetchImpl,
+        terminal && (await sentTerminalDelivery(run.id, 'discord.thread', delivery.id)) === null
+          ? [legacyThreadNonce(run.id, delivery.seq)].filter((n): n is string => n !== null)
+          : [],
+      );
+      return msg.id;
+    });
   } catch (e) {
     if (e instanceof DiscordRestError && (e.status === 404 || e.status === 403)) {
       throw new DiscordRestError('Discord thread is missing or inaccessible', e.status, e.code);
@@ -245,37 +389,34 @@ async function deliverThread(run: RunRowLike, delivery: RunDeliveryRow, deps: De
   }
 }
 
-async function deliverGitHub(run: RunRowLike, delivery: RunDeliveryRow, deps: DeliveryDeps): Promise<string> {
+async function deliverGitHub(run: RunRowLike, delivery: RunDeliveryRow, deps: DeliveryDeps): Promise<string | null> {
   const cfg = deps.githubConfig ?? getGitHubConfig();
   const client = deps.github ?? getGitHubClient();
   const fetchImpl = deps.githubFetchImpl ?? deps.fetchImpl;
   const profiles = await loadRunProfiles();
   const profile = profileForRun(run, profiles);
-  const display = await displayFor(run);
+  const display = await displayFor(run, delivery);
   const body = renderPrComment(display, profile?.discordLinkApproved === true);
   if (run.pr_comment_id) {
-    await client.updateComment(cfg, run.repo, run.pr_comment_id, body, fetchImpl);
-    return run.pr_comment_id;
+    return withDeliveryLock(delivery, 'github', async () => {
+      const sentTerminal = await sentTerminalDelivery(run.id, 'github.comment', delivery.id);
+      if (sentTerminal) return sentTerminal.remoteId ?? run.pr_comment_id;
+      await client.updateComment(cfg, run.repo, run.pr_comment_id!, body, fetchImpl);
+      return run.pr_comment_id;
+    });
   }
-  // Recover a lost comment id by invisible marker, only if authored by the bot.
-  try {
+  // A failed lookup is not evidence that the previous POST failed.
+  const id = await withDeliveryLock(delivery, 'github', async () => {
+    const sentTerminal = await sentTerminalDelivery(run.id, 'github.comment', delivery.id);
+    if (sentTerminal) return sentTerminal.remoteId;
     const marker = commentMarker(run.id);
     const existing = await client.listComments(cfg, run.repo, run.pr_number, fetchImpl);
     const found = existing.find((c) => c.isBot && c.body.includes(marker));
-    if (found) {
-      await client.updateComment(cfg, run.repo, found.id, body, fetchImpl);
-      await db.update(runs).set({ pr_comment_id: found.id, updated_at: new Date() }).where(eq(runs.id, run.id));
-      return found.id;
-    }
-  } catch (e) {
-    if (e instanceof GitHubError && e.status === 404) {
-      // Not fatal for comment recovery; fall through to create.
-    } else if (e instanceof GitHubError && e.permanent) {
-      throw e;
-    }
-  }
-  const id = await client.createComment(cfg, run.repo, run.pr_number, body, fetchImpl);
-  await db.update(runs).set({ pr_comment_id: id, updated_at: new Date() }).where(eq(runs.id, run.id));
+    const id = found?.id ?? await client.createComment(cfg, run.repo, run.pr_number, body, fetchImpl);
+    if (found) await client.updateComment(cfg, run.repo, id, body, fetchImpl);
+    return id;
+  });
+  if (id) await db.update(runs).set({ pr_comment_id: id, updated_at: new Date() }).where(eq(runs.id, run.id));
   return id;
 }
 
@@ -289,43 +430,41 @@ export async function processNextDelivery(
   if (!delivery) return { processed: false };
   const [run] = await db.select().from(runs).where(eq(runs.id, delivery.run_id)).limit(1);
   if (!run) {
-    await markDeliveryFailed(delivery.id, 'run missing');
+    await markDeliveryFailed(delivery, 'run missing');
     return { processed: true, deliveryId: delivery.id };
   }
   try {
+    const event = await eventForDelivery(run.id, delivery.seq);
+    const terminalDelivery = delivery.kind === 'terminal' || isTerminalEvent(event);
+    const sentTerminal = await sentTerminalDelivery(run.id, delivery.destination, delivery.id);
+    if (sentTerminal) {
+      await markDeliverySent(delivery, sentTerminal.remoteId);
+      return { processed: true, deliveryId: delivery.id };
+    }
     if (delivery.destination === 'discord.parent') {
-      const profiles = await loadRunProfiles();
-      const profile = profileForRun(run, profiles);
-      const display = await displayFor(run);
+      const display = await displayFor(run, delivery);
       const content = renderParentSummary(display, prCommentUrl(run));
-      await updateParent(run, content, deps);
-      // A parent summary delivery also creates the Discord thread if missing.
-      if (!run.thread_id) {
-        const [fresh] = await db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
-        if (fresh && !fresh.thread_id) {
-          const thread = await ensureThread(fresh, content, deps);
-          await db
-            .update(runs)
-            .set({ parent_message_id: thread.parentMessageId, thread_id: thread.threadId, updated_at: new Date() })
-            .where(eq(runs.id, run.id));
-        }
-      }
-      void profile;
-      await markDeliverySent(delivery.id, run.thread_id ?? null);
+      const parentId = await updateParent(run, content, deps, delivery);
+      await markDeliverySent(delivery, parentId);
     } else if (delivery.destination === 'discord.thread') {
       const remoteId = await deliverThread(run, delivery, deps);
-      await markDeliverySent(delivery.id, remoteId);
+      await markDeliverySent(delivery, remoteId);
     } else {
       const remoteId = await deliverGitHub(run, delivery, deps);
-      await markDeliverySent(delivery.id, remoteId);
+      await markDeliverySent(delivery, remoteId);
     }
     return { processed: true, deliveryId: delivery.id };
   } catch (e) {
+    if (e instanceof DeliveryClaimLost) {
+      // Another worker owns this row now; do not touch it or end the drain
+      // early while later rows may still be due.
+      return { processed: true, deliveryId: delivery.id };
+    }
     const message = e instanceof Error ? e.message : String(e);
     if (isTransient(e)) {
-      await markDeliveryRetry(delivery.id, message, new Date(now.getTime() + retryDelayMs(delivery.attempts)));
+      await markDeliveryRetry(delivery, message, new Date(now.getTime() + retryDelayMs(delivery.attempts)));
     } else {
-      await markDeliveryFailed(delivery.id, message);
+      await markDeliveryFailed(delivery, message);
     }
     await db
       .update(runs)

@@ -105,7 +105,8 @@ describe('node enrollment lifecycle against test DB', () => {
     await expect(
       svc.applyInventory(identity.workerId, svc.parseInventory({ revision: 1, accelerators: [{ uuid: 'GPU-0' }] }))
     ).rejects.toThrow();
-    expect((await svc.reconcileNode(identity.workerId)).recovery_hint).toBe('idle');
+    const reconciled = await svc.reconcileNode(identity.workerId);
+    expect(reconciled).toMatchObject({ recovery_hint: 'idle', scheduler: 'clearml', action_required: 'none' });
 
     // Vesting cert is visible in node_credentials
     const cred = await client.query(

@@ -10,7 +10,7 @@
 import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { db, type DbTransaction } from '$lib/server/db';
 import { runDeliveries, runEvents, runs } from '$lib/db/schema';
-import type { DeliveryDestination, DeliveryKind, RunRowLike } from './types';
+import type { DeliveryDestination, DeliveryKind, RunDeliveryRow, RunRowLike } from './types';
 
 export const TERMINAL_EXECUTION_STATES = ['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'] as const;
 
@@ -95,7 +95,7 @@ export async function claimNextDelivery(workerId: string, now = new Date()) {
       .from(runDeliveries)
       .where(
         and(
-          inArray(runDeliveries.status, ['pending', 'retry']),
+          inArray(runDeliveries.status, ['pending', 'retry', 'claimed']),
           lte(runDeliveries.next_attempt_at, now),
           or(isNull(runDeliveries.lease_expires_at), lte(runDeliveries.lease_expires_at, now)),
         ),
@@ -110,8 +110,13 @@ export async function claimNextDelivery(workerId: string, now = new Date()) {
         .where(
           and(
             eq(runDeliveries.run_id, row.run_id),
-            eq(runDeliveries.destination, row.destination),
-            sql`${runDeliveries.seq} < ${row.seq}`,
+            row.destination === 'github.comment'
+              ? eq(runDeliveries.destination, row.destination)
+              : inArray(runDeliveries.destination, ['discord.parent', 'discord.thread']),
+            or(
+              sql`${runDeliveries.seq} < ${row.seq}`,
+              and(eq(runDeliveries.seq, row.seq), sql`${runDeliveries.destination} < ${row.destination}`),
+            ),
             inArray(runDeliveries.status, ['pending', 'retry', 'claimed']),
           ),
         )
@@ -135,7 +140,12 @@ export async function claimNextDelivery(workerId: string, now = new Date()) {
   });
 }
 
-export async function markDeliverySent(id: string, remoteId?: string | null): Promise<void> {
+// Reclaim after a crash, but fence late results from the previous owner.
+function currentClaim(row: RunDeliveryRow) {
+  return and(eq(runDeliveries.id, row.id), eq(runDeliveries.status, 'claimed'), eq(runDeliveries.attempts, row.attempts));
+}
+
+export async function markDeliverySent(row: RunDeliveryRow, remoteId?: string | null): Promise<void> {
   const now = new Date();
   await db
     .update(runDeliveries)
@@ -147,10 +157,10 @@ export async function markDeliverySent(id: string, remoteId?: string | null): Pr
       sent_at: now,
       updated_at: now,
     })
-    .where(eq(runDeliveries.id, id));
+    .where(currentClaim(row));
 }
 
-export async function markDeliveryRetry(id: string, error: string, nextAttemptAt: Date): Promise<void> {
+export async function markDeliveryRetry(row: RunDeliveryRow, error: string, nextAttemptAt: Date): Promise<void> {
   await db
     .update(runDeliveries)
     .set({
@@ -161,10 +171,10 @@ export async function markDeliveryRetry(id: string, error: string, nextAttemptAt
       lease_expires_at: null,
       updated_at: new Date(),
     })
-    .where(eq(runDeliveries.id, id));
+    .where(currentClaim(row));
 }
 
-export async function markDeliveryFailed(id: string, error: string): Promise<void> {
+export async function markDeliveryFailed(row: RunDeliveryRow, error: string): Promise<void> {
   await db
     .update(runDeliveries)
     .set({
@@ -174,7 +184,7 @@ export async function markDeliveryFailed(id: string, error: string): Promise<voi
       lease_expires_at: null,
       updated_at: new Date(),
     })
-    .where(eq(runDeliveries.id, id));
+    .where(currentClaim(row));
 }
 
 /** Return a failed delivery to the queue for an operator replay. */

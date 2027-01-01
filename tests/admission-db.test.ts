@@ -158,6 +158,14 @@ describe('admin admission against test DB', () => {
     await client.query('delete from workers where id=$1', [workerId]);
   });
 
+  it('rejects unpinned PR artifacts and admin image overrides before creating a job', async () => {
+    const input = { repo: 'example/lab', project: 'lab', manifest };
+    const ctx = { actor: 'admin', role: 'admin' as const, guildId: 'dev', idempotencyKey: null };
+    const reviewedImage = { image: 'example/lab', digest: 'latest' };
+    await expect(admitJob(input, { ...ctx, origin: 'DISCORD_RUN', reviewedImage })).rejects.toMatchObject({ status: 422 });
+    reviewedImage.digest = `sha256:${'a'.repeat(64)}`;
+    await expect(admitJob(input, { ...ctx, origin: 'ADMIN_WEB', reviewedImage })).rejects.toMatchObject({ status: 422 });
+  });
   it('rejects a bad Idempotency-Key format with 422', async () => {
     if (!ready) return;
     await expect(

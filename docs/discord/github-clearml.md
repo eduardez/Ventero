@@ -61,6 +61,14 @@ verificada.
 
 ## Despacho a ClearML y reconciliación
 
+La ejecución real usa `executionMode: "clearml"` tanto en el proyecto como en
+el perfil. Las configuraciones antiguas `maritornes` requieren una nueva
+revisión de ambos registros y de `clearMlQueue`; no se convierten en silencio.
+`simulation` sigue siendo un modo DEV separado. Maritornes gestiona el proceso
+ClearML Agent en el nodo, no un backend de Ventero. ClearML asigna el worker;
+Ventero no reserva uno al encolar. Sin consumidores, una tarea puede seguir en
+cola. Ni un inventario ni una tarea en cola prueban uso de GPU.
+
 - Cada intento tiene un `attemptMarker` único. Antes de crear la tarea se
   persiste `run_dispatch_intents` (`CREATED`), tras crear la tarea
   (`TASK_CREATED`) y tras encolarla (`ENQUEUED`).

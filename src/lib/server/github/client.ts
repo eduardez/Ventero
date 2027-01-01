@@ -179,7 +179,9 @@ export class GitHubClient {
 
   async createComment(cfg: GitHubConfig, repoFullName: string, number: number, body: string, fetchImpl?: typeof fetch): Promise<string> {
     const path = `/repos/${repoFullName}/issues/${number}/comments`;
-    const parsed = await this.request(cfg, path, commentSchema, { method: 'POST', body: { body }, fetchImpl });
+    // A lost response may have created the comment. Only the outbox can
+    // retry safely, after checking the PR for its marker again.
+    const parsed = await this.request(cfg, path, commentSchema, { method: 'POST', body: { body }, fetchImpl, retries: 0 });
     return parsed.id;
   }
 
@@ -189,9 +191,13 @@ export class GitHubClient {
   }
 
   async listComments(cfg: GitHubConfig, repoFullName: string, number: number, fetchImpl?: typeof fetch): Promise<Array<{ id: string; body: string; isBot: boolean }>> {
-    const path = `/repos/${repoFullName}/issues/${number}/comments?per_page=100`;
-    const rows = await this.request(cfg, path, commentListSchema, { fetchImpl });
-    return rows.map((row) => ({ id: row.id, body: row.body ?? '', isBot: row.user?.type === 'Bot' }));
+    const comments: Array<{ id: string; body: string; isBot: boolean }> = [];
+    for (let page = 1; ; page++) {
+      const path = `/repos/${repoFullName}/issues/${number}/comments?per_page=100&page=${page}`;
+      const rows = await this.request(cfg, path, commentListSchema, { fetchImpl });
+      for (const row of rows) comments.push({ id: row.id, body: row.body ?? '', isBot: row.user?.type === 'Bot' });
+      if (rows.length < 100) return comments;
+    }
   }
 }
 

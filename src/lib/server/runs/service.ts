@@ -12,10 +12,9 @@
  * Last: 2027-01-01
  */
 
-import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { runs, jobs, jobAttempts, metricEvents } from '$lib/db/schema';
-import { loadProjects, type ProjectPolicy } from '$lib/server/discord/projects';
+import { runs, jobs, jobAttempts, metricEvents, runDispatchIntents } from '$lib/db/schema';
 import {
   loadRunProfiles,
   matchRunProject,
@@ -25,8 +24,7 @@ import {
 } from './config';
 import { evaluatePrPolicy, findApprovedArtifact, runProfileDigest } from './policy';
 import { appendRunEvent, isTerminalRun, recordRunEvent } from './store';
-import { renderThreadMilestone, type MetricSummary } from './format';
-import { nextRunDisplayId, newRunId } from './identity';
+import { nextRunDisplayId } from './identity';
 import { getGitHubClient, getGitHubConfig, type GitHubPr } from '$lib/server/github/client';
 import { admitJob } from '$lib/server/jobs/admission';
 import {
@@ -37,14 +35,64 @@ import {
   type JobRow,
 } from '$lib/server/jobs/service';
 import { parseManifest } from '$lib/server/jobs/manifest';
-import { stopTask } from '$lib/server/clearml/tasks';
+import { clearmlTransitionPath, getTask, listTasks, mapClearMlTaskStatus, stopTask } from '$lib/server/clearml/tasks';
 import { getClearMLClient, getClearMLConfig } from '$lib/server/clearml/client';
-import { simulationEnabled } from '$lib/server/execution/mode';
-import { registerSimulationHook, releaseJobResources, scheduleSimulation } from '$lib/server/simulation';
+import { readValidatedTaskMetrics } from '$lib/server/clearml/metrics';
+import { gpuEvidenceForTask } from './gpu';
+import { executionMode, simulationEnabled } from '$lib/server/execution/mode';
+import { registerSimulationHook, scheduleSimulation } from '$lib/server/simulation';
 import { recordAudit } from '$lib/server/audit/record';
+
 import { discordBotConfig, resolveEntitlements } from '$lib/server/discord/config';
 import { fetchGuildMember } from '$lib/server/discord/rest';
 import type { Role } from '$lib/schemas/domain';
+
+/**
+ * Hold a run whose ClearML dispatch outcome is unknown: keep the active_key,
+ * mark WAITING_REVIEW/ambiguous and block the job until an operator confirms
+ * no remote task exists. Never re-enqueues and never marks the run terminal.
+ */
+export async function holdAmbiguousDispatch(params: {
+  runId: string;
+  jobId: string | null;
+  marker: string;
+  reason: string;
+}): Promise<typeof runs.$inferSelect> {
+  const [held] = await db
+    .update(runs)
+    .set({
+      dispatch_state: 'ambiguous',
+      admission_state: 'WAITING_REVIEW',
+      reason: `ClearML dispatch unconfirmed (${params.reason}); held for marker reconciliation. No blind retry.`,
+      attempt_marker: params.marker,
+      updated_at: new Date(),
+    })
+    .where(eq(runs.id, params.runId))
+    .returning();
+  await recordRunEvent(params.runId, 'run.dispatch_ambiguous', {
+    reason: params.reason,
+    marker: params.marker,
+  });
+  if (params.jobId) {
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, params.jobId)).limit(1);
+    if (job && ['APPROVED', 'WAITING_FOR_RESOURCES'].includes(job.state)) {
+      let row = job as JobRow;
+      if (row.state === 'APPROVED') {
+        row = await transitionJob(row, 'WAITING_FOR_RESOURCES', {
+          actor: 'scheduler',
+          eventType: 'run.dispatch_ambiguous',
+          detail: { marker: params.marker },
+        });
+      }
+      await transitionJob(row, 'BLOCKED', {
+        actor: 'scheduler',
+        eventType: 'run.dispatch_ambiguous',
+        detail: { marker: params.marker },
+      });
+    }
+  }
+  return held;
+}
 
 export interface RunActor {
   userId: string;
@@ -145,7 +193,8 @@ async function authorizeActor(
   }
 }
 
-async function liveProjectQuota(binding: RunProjectBinding): Promise<boolean> {
+/** Count active runs in the project, optionally excluding the run being rechecked. */
+async function liveProjectQuota(binding: RunProjectBinding, excludeRunId?: string): Promise<boolean> {
   const active = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(runs)
@@ -154,27 +203,28 @@ async function liveProjectQuota(binding: RunProjectBinding): Promise<boolean> {
         eq(runs.project, binding.project),
         isNull(runs.terminal_at),
         eq(runs.admission_state, 'ADMITTED'),
+        ...(excludeRunId ? [ne(runs.id, excludeRunId)] : []),
       ),
     )
     .then((rows) => rows[0]?.count ?? 0);
   return active < binding.maxActiveRuns;
 }
 
-async function ensureProjectPolicyRow(binding: RunProjectBinding): Promise<ProjectPolicy> {
-  const projects = await loadProjects();
-  const found = projects.find((p) => p.repo === binding.repo && p.id === binding.id);
-  if (found) return found;
-  return {
-    id: binding.id,
-    repo: binding.repo,
-    templates: [],
-    templateVersions: {},
-    datasets: [],
-    allowedRoles: binding.allowedRoles,
-    allowedChannelIds: [binding.channelId],
-    maxActiveJobs: binding.maxActiveRuns,
-    maxRuntimeMinutes: binding.budgetMinutes,
-  };
+/** Binding mode must agree with the process execution mode; simulation never crosses into ClearML. */
+function modeAllowedForBinding(binding: RunProjectBinding): string | null {
+  let active: 'simulation' | 'clearml';
+  try {
+    active = executionMode();
+  } catch (e) {
+    return `Execution mode is invalid: ${e instanceof Error ? e.message : String(e)}.`;
+  }
+  if (binding.executionMode !== active) {
+    return `Run binding mode ${binding.executionMode} does not match this process execution mode ${active}.`;
+  }
+  if (binding.executionMode === 'clearml' && process.env.VENTERO_RUNS_DISPATCH_ENABLED !== 'true') {
+    return 'Real ClearML dispatch is disabled by policy in this environment (VENTERO_RUNS_DISPATCH_ENABLED != true).';
+  }
+  return null;
 }
 
 /** Issue a denial/block run row and queue reporting to both destinations. */
@@ -268,22 +318,19 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
   if ('denied' in authorized) return { kind: 'denied', message: authorized.denied };
   const acceptedActor: RunActor = { ...req.actor, roles: authorized.roles };
   const binding = authorized.binding;
+  // A PR fixture bypasses GitHub only when an explicit test fetch is supplied;
+  // it still follows admission and ClearML dispatch.
+  if (req.prFixture && !req.deps?.githubFetchImpl && !simulationEnabled()) {
+    return {
+      kind: 'denied',
+      message: 'Offline PR fixtures are only accepted in explicit simulation mode. Real dispatch requires GitHub verification.',
+    };
+  }
   if (req.repo.toLowerCase() !== binding.repo.toLowerCase()) {
     return { kind: 'denied', message: 'Pull request repository is not this channel project.' };
   }
-  if (binding.executionMode === 'clearml' && process.env.VENTERO_RUNS_DISPATCH_ENABLED !== 'true') {
-    return {
-      kind: 'blocked',
-      message: 'Real ClearML dispatch is disabled by policy in this environment (VENTERO_RUNS_DISPATCH_ENABLED != true).',
-    };
-  }
-  if (binding.executionMode === 'maritornes') {
-    return {
-      kind: 'blocked',
-      message: 'The Maritornes execution mode is not enabled in this deployment; no job was created.',
-    };
-  }
-  const projectPolicy = await ensureProjectPolicyRow(binding);
+  const modeIssue = modeAllowedForBinding(binding);
+  if (modeIssue) return { kind: 'blocked', message: modeIssue };
   if (!(await liveProjectQuota(binding))) {
     return { kind: 'blocked', message: `Project quota reached (${binding.maxActiveRuns} active run(s)).` };
   }
@@ -349,7 +396,9 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
     return { kind: 'duplicate', message: 'An active run already exists for this PR revision. No duplicate was created.' };
   }
 
-  // After completion, identical inputs return the prior result unless rerun is explicit.
+  // After completion, identical inputs return the prior admitted result unless
+  // rerun is explicit. Earlier blocked (e.g. missing artifact) runs are not
+  // results and never suppress a fresh admission after review.
   const [priorCompleted] = await db
     .select()
     .from(runs)
@@ -361,6 +410,8 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
         eq(runs.head_sha, pr.head.sha),
         eq(runs.profile_digest, profileDigest),
         eq(runs.execution_mode, binding.executionMode),
+        eq(runs.admission_state, 'ADMITTED'),
+        isNotNull(runs.terminal_at),
       ),
     )
     .orderBy(desc(runs.created_at))
@@ -382,7 +433,6 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
   const outcome = await admitAndMaybeDispatch({
     actor: acceptedActor,
     binding,
-    projectPolicy,
     pr,
     profile: profile!,
     profileDigest,
@@ -391,6 +441,8 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
     priorRunId: prior?.id ?? null,
     activeKey,
     prFixture: req.prFixture,
+    fetchImpl: req.deps?.fetchImpl,
+    githubFetchImpl: req.deps?.githubFetchImpl,
   });
   return outcome;
 }
@@ -411,30 +463,46 @@ export async function lookupRun(displayId: string): Promise<typeof runs.$inferSe
   return row ?? null;
 }
 
-/** Recheck membership, PR head, approval and quota immediately before dispatch. */
+/** Recheck live membership, PR, artifact provenance, mode and quota (excluding self) before dispatch. */
 async function recheckBeforeDispatch(params: {
   actor: RunActor;
   binding: RunProjectBinding;
   run: typeof runs.$inferSelect;
   pr: GitHubPr;
-}): Promise<{ ok: true } | { ok: false; reason: string }> {
-  if (!roleAllowed(params.binding, params.actor)) return { ok: false, reason: 'Requester no longer holds a role authorized for this project.' };
-  if (params.pr.state.toLowerCase() !== 'open' || params.pr.draft) return { ok: false, reason: 'Pull request is no longer open and ready.' };
-  if (params.pr.head.sha !== params.run.head_sha) return { ok: false, reason: 'Pull request head changed; run a fresh command for the new head.' };
-  if (!(await liveProjectQuota(params.binding))) return { ok: false, reason: 'Project quota is full.' };
-  if (params.binding.executionMode === 'clearml' && process.env.VENTERO_RUNS_DISPATCH_ENABLED !== 'true') {
-    return { ok: false, reason: 'Real ClearML dispatch is disabled by policy in this environment.' };
+  profile: RunProfile;
+  artifactId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: true; roles: Role[] } | { ok: false; reason: string }> {
+  const modeIssue = modeAllowedForBinding(params.binding);
+  if (modeIssue) return { ok: false, reason: modeIssue };
+  const live = await authorizeActor(params.actor, params.fetchImpl);
+  if ('denied' in live) return { ok: false, reason: live.denied };
+  if (live.binding.project !== params.binding.project || live.binding.id !== params.binding.id) {
+    return { ok: false, reason: 'Channel project binding changed; admission is no longer valid.' };
   }
-  if (params.binding.executionMode === 'simulation' && !simulationEnabled()) {
-    return { ok: false, reason: 'Simulation execution mode is not active in this environment.' };
+  if (!roleAllowed(live.binding, { ...params.actor, roles: live.roles })) {
+    return { ok: false, reason: 'Requester no longer holds a role authorized for this project.' };
   }
-  return { ok: true };
+  const artifact = await findApprovedArtifact(params.profile, params.binding.repositoryId, params.run.head_sha);
+  if (!artifact) {
+    return { ok: false, reason: `Approved artifact for ${params.run.head_sha.slice(0, 7)} is missing or revoked.` };
+  }
+  if (artifact.id !== params.artifactId) {
+    return { ok: false, reason: 'Approved artifact changed after admission; a fresh review is required.' };
+  }
+  const decision = evaluatePrPolicy({ pr: params.pr, binding: params.binding, profile: params.profile, artifact });
+  if (!decision.allowed) {
+    return { ok: false, reason: `${decision.reason ?? 'Policy blocked.'}${decision.remediation ? ` ${decision.remediation}` : ''}` };
+  }
+  if (!(await liveProjectQuota(params.binding, params.run.id))) {
+    return { ok: false, reason: 'Project quota is full.' };
+  }
+  return { ok: true, roles: live.roles };
 }
 
 async function admitAndMaybeDispatch(params: {
   actor: RunActor;
   binding: RunProjectBinding;
-  projectPolicy: ProjectPolicy;
   pr: GitHubPr;
   profile: RunProfile;
   profileDigest: string;
@@ -443,6 +511,8 @@ async function admitAndMaybeDispatch(params: {
   priorRunId: string | null;
   activeKey: string;
   prFixture?: GitHubPr;
+  fetchImpl?: typeof fetch;
+  githubFetchImpl?: typeof fetch;
 }): Promise<RunOutcome> {
   const { actor, binding, pr, profile } = params;
   const now = new Date();
@@ -451,7 +521,7 @@ async function admitAndMaybeDispatch(params: {
     version: 1 as const,
     kind: 'smoke' as const,
     image: 'pytorch-2-7-cuda12',
-    dataset: null,
+    dataset: profile.dataset,
     entrypoint: profile.entrypoint,
     params: {
       run_id: displayId,
@@ -559,6 +629,7 @@ async function admitAndMaybeDispatch(params: {
       project: binding.project,
       environment: 'development',
       official: false,
+      reviewedImage: { image: profile.image, digest: profile.imageDigest },
     },
   );
   admittedRow = job.row;
@@ -571,25 +642,74 @@ async function admitAndMaybeDispatch(params: {
   if (current.state === 'PENDING_REVIEW') current = await approveJob(current, actor.userId);
   await recordRunEvent(admittedDisplay.id, 'run.approved', {});
 
-  let pr2 = pr;
-  if (!params.prFixture) {
-    try {
-      pr2 = await resolvePr({ actor, prNumber: pr.number, repo: binding.repo }, binding);
-    } catch {
-      pr2 = pr;
+  // A concurrent submit can race the active_key insert; the job/lookup above is
+  // only reached after a fresh insert, so no second intent or dispatch starts.
+
+  // Re-resolve the PR from GitHub immediately before dispatch. Fail-closed:
+  // never reuse the earlier snapshot when the live recheck fails, and never
+  // use a fixture as justification in real mode (guarded at submitRun).
+  let pr2: GitHubPr;
+  try {
+    pr2 = await resolvePr(
+      { actor, prNumber: pr.number, repo: binding.repo, prFixture: params.prFixture, deps: { githubFetchImpl: params.githubFetchImpl ?? params.fetchImpl, fetchImpl: params.fetchImpl } },
+      binding,
+    );
+  } catch (e) {
+    const reason = `Could not re-verify the pull request before dispatch: ${e instanceof Error ? e.message : String(e)}`;
+    let heldJob: JobRow = current;
+    if (heldJob.state === 'APPROVED') {
+      heldJob = await transitionJob(heldJob, 'WAITING_FOR_RESOURCES', {
+        actor: actor.userId,
+        eventType: 'run.precheck_failed',
+        detail: { reason },
+      });
     }
+    if (heldJob.state === 'WAITING_FOR_RESOURCES') {
+      await transitionJob(heldJob, 'BLOCKED', {
+        actor: actor.userId,
+        eventType: 'run.precheck_failed',
+        detail: { reason },
+      }).catch(() => undefined);
+    }
+    const failed = await finalizeRun(admittedDisplay, 'FAILED', { latest_issue: reason, stage: 'pr' });
+    return { kind: 'blocked', run: failed, message: `Dispatch held: ${reason}` };
   }
   const runId = admittedDisplay.id;
-  const check = await recheckBeforeDispatch({ actor, binding, run: admittedDisplay, pr: pr2 });
+  const check = await recheckBeforeDispatch({
+    actor,
+    binding,
+    run: admittedDisplay,
+    pr: pr2,
+    profile,
+    artifactId: params.artifactId,
+    fetchImpl: params.fetchImpl,
+  });
   if (!check.ok) {
-    await transitionJob(current, 'FAILED', { actor: actor.userId, eventType: 'run.precheck_failed', detail: { reason: check.reason } });
+    // APPROVED cannot go directly to FAILED/BLOCKED in v1: move through the
+    // legal resource-wait state (and BLOCKED for audit) before finalizing.
+    let blockedJob: JobRow = current;
+    if (blockedJob.state === 'APPROVED') {
+      blockedJob = await transitionJob(blockedJob, 'WAITING_FOR_RESOURCES', {
+        actor: actor.userId,
+        eventType: 'run.precheck_failed',
+        detail: { reason: check.reason },
+      });
+    }
+    if (blockedJob.state === 'WAITING_FOR_RESOURCES') {
+      await transitionJob(blockedJob, 'BLOCKED', {
+        actor: actor.userId,
+        eventType: 'run.precheck_failed',
+        detail: { reason: check.reason },
+      }).catch(() => undefined);
+    }
     const failed = await finalizeRun(admittedDisplay, 'FAILED', { latest_issue: check.reason });
     return { kind: 'blocked', run: failed, message: `Dispatch held: ${check.reason}` };
   }
 
+  const attemptMarker = `ventero:${runId}:1`;
   try {
-    const preflight = await preflightDispatch(current);
-    const attemptMarker = `ventero:${runId}:1`;
+    // Approved profile queue: ClearML alone schedules and assigns the worker.
+    const preflight = await preflightDispatch(current, profile.clearMlQueue);
     const dispatched = await dispatchJob(current, actor.userId, preflight, {
       createTask: {
         comment: `Ventero run ${admittedDisplay.display_id} · PR #${pr.number} · ${admittedDisplay.head_sha.slice(0, 7)}`,
@@ -610,6 +730,8 @@ async function admitAndMaybeDispatch(params: {
         .set({
           execution_state: 'QUEUED',
           dispatch_state: 'enqueued',
+          admission_state: 'ADMITTED',
+          reason: null,
           task_id: dispatched.external_id,
           attempt_marker: attemptMarker,
           updated_at: new Date(),
@@ -628,6 +750,52 @@ async function admitAndMaybeDispatch(params: {
     return { kind: 'admitted', run: updated, message: `Run \`${admittedDisplay.display_id}\` admitted.` };
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
+    const [intent] = binding.executionMode === 'clearml'
+      ? await db
+          .select()
+          .from(runDispatchIntents)
+          .where(eq(runDispatchIntents.attempt_marker, attemptMarker))
+          .limit(1)
+      : [];
+    // An intent that exists and is not definitively FAILED may have created or
+    // enqueued a ClearML task. Hold the run non-terminal (keeps active_key, no
+    // duplicate run/job) for marker-based reconciliation; never blind-retry.
+    // No intent means the failure happened before any remote mutation.
+    const ambiguous = binding.executionMode === 'clearml' && Boolean(intent) && intent!.state !== 'FAILED';
+    if (ambiguous) {
+      const held = await holdAmbiguousDispatch({
+        runId,
+        jobId: current.id,
+        marker: attemptMarker,
+        reason,
+      });
+      return {
+        kind: 'blocked',
+        run: held,
+        message: `Dispatch unconfirmed: ${reason}. Held for reconciliation; no duplicate run or blind re-enqueue.`,
+      };
+    }
+    let failedJob: JobRow = current;
+    if (failedJob.state === 'APPROVED') {
+      failedJob = await transitionJob(failedJob, 'WAITING_FOR_RESOURCES', {
+        actor: actor.userId,
+        eventType: 'run.dispatch_failed',
+        detail: { reason },
+      });
+    }
+    if (failedJob.state === 'WAITING_FOR_RESOURCES') {
+      await transitionJob(failedJob, 'BLOCKED', {
+        actor: actor.userId,
+        eventType: 'run.dispatch_failed',
+        detail: { reason },
+      }).catch(() => undefined);
+    } else if (failedJob.state === 'QUEUED') {
+      await transitionJob(failedJob, 'INTERRUPTED', {
+        actor: actor.userId,
+        eventType: 'run.dispatch_failed',
+        detail: { reason },
+      }).catch(() => undefined);
+    }
     const failed = await finalizeRun(admittedDisplay, 'FAILED', { latest_issue: reason, stage: 'dispatch' });
     return { kind: 'blocked', run: failed, message: `Dispatch failed: ${reason}` };
   }
@@ -762,7 +930,6 @@ export async function applyClearMlRunStatus(run: typeof runs.$inferSelect, taskS
   const [job] = await db.select().from(jobs).where(eq(jobs.id, run.job_id)).limit(1);
   if (!job) return;
   const cancelling = Boolean(run.cancel_requested_at) || job.state === 'CANCELLING';
-  const { mapClearMlTaskStatus, clearmlTransitionPath } = await import('$lib/server/clearml/tasks');
   const mapped = mapClearMlTaskStatus(taskStatus, { cancelling });
   if (!mapped.target) return;
   const path = clearmlTransitionPath(job.state as import('$lib/schemas/domain').JobState, mapped.target);
@@ -783,6 +950,106 @@ export async function applyClearMlRunStatus(run: typeof runs.$inferSelect, taskS
     await db.update(runs).set({ execution_state: 'RUNNING', updated_at: new Date() }).where(eq(runs.id, run.id));
     await recordRunEvent(run.id, 'run.running', { task_id: run.task_id });
   }
+}
+
+/**
+ * Reconcile unconfirmed dispatch intents against ClearML by their unique attempt
+ * marker. A task found remotely is bound to the run (state QUEUED) instead of
+ * re-enqueueing; absence of any marker match leaves the intent AMBIGUOUS for
+ * an operator, never a blind re-enqueue.
+ */
+export async function reconcileAmbiguousDispatchIntents(): Promise<{ bound: number; held: number }> {
+  const intents = await db
+    .select()
+    .from(runDispatchIntents)
+    .where(inArray(runDispatchIntents.state, ['CREATED', 'TASK_CREATED', 'AMBIGUOUS']))
+    .limit(50);
+  let bound = 0;
+  let held = 0;
+  for (const intent of intents) {
+    let task: { id: string; status: string; queue?: string | null } | null = null;
+    try {
+      getClearMLConfig();
+      const client = getClearMLClient();
+      const found = await listTasks(
+        {
+          project: process.env.CLEARML_PROJECT ?? 'cervantes-compute',
+          tags: [`ventero_marker:${intent.attempt_marker}`],
+          limit: 10,
+        },
+        client,
+      );
+      task = found.find((t) => t.tags?.includes(`ventero_marker:${intent.attempt_marker}`)) ?? null;
+    } catch {
+      // ClearML unreachable: hold without mutating the run.
+      held += 1;
+      continue;
+    }
+    if (intent.clearml_task_id) {
+      try {
+        task = task ?? (await getTask(intent.clearml_task_id, getClearMLClient()));
+      } catch {
+        task = null;
+      }
+    }
+    if (!task) {
+      if (intent.state !== 'AMBIGUOUS') {
+        await db
+          .update(runDispatchIntents)
+          .set({ state: 'AMBIGUOUS', error: 'no ClearML task matched attempt marker; held', updated_at: new Date() })
+          .where(eq(runDispatchIntents.id, intent.id));
+      }
+      held += 1;
+      continue;
+    }
+    const [run] = await db.transaction(async (tx) => {
+      await tx
+        .update(runDispatchIntents)
+        .set({ state: 'ENQUEUED', clearml_task_id: task!.id, error: null, updated_at: new Date() })
+        .where(eq(runDispatchIntents.id, intent.id));
+      const [existing] = await tx.select().from(runs).where(eq(runs.id, intent.run_id)).limit(1);
+      if (!existing || existing.terminal_at) return [existing] as const;
+      await tx
+        .update(runs)
+        .set({
+          dispatch_state: 'enqueued',
+          admission_state: 'ADMITTED',
+          execution_state: 'QUEUED',
+          task_id: task!.id,
+          reason: null,
+          updated_at: new Date(),
+        })
+        .where(eq(runs.id, existing.id));
+      await appendRunEvent(tx, {
+        run_id: existing.id,
+        kind: 'run.queued',
+        detail: { task_id: task!.id, queue: task!.queue ?? null, backend: 'clearml', reconciled: true },
+        destinations: ['discord.thread', 'github.comment'],
+        deliveryKind: 'milestone',
+      });
+      return [existing] as const;
+    });
+    if (run?.job_id) {
+      const [job] = await db.select().from(jobs).where(eq(jobs.id, run.job_id)).limit(1);
+      if (job && ['APPROVED', 'BLOCKED', 'WAITING_FOR_RESOURCES'].includes(job.state)) {
+        let row = job as JobRow;
+        if (row.state === 'APPROVED' || row.state === 'BLOCKED') {
+          row = await transitionJob(row, 'WAITING_FOR_RESOURCES', {
+            actor: 'scheduler',
+            eventType: 'job.reconciled_enqueue',
+            detail: { task_id: task!.id },
+          });
+        }
+        await transitionJob(row, 'QUEUED', {
+          actor: 'scheduler',
+          eventType: 'job.reconciled_enqueue',
+          detail: { task_id: task!.id, backend: 'clearml', external_id: task!.id },
+        });
+      }
+    }
+    bound += 1;
+  }
+  return { bound, held };
 }
 
 /** Reconcile open runs against their job (simulation) and ClearML tasks. */
@@ -815,9 +1082,59 @@ export async function reconcileRuns(): Promise<{ checked: number; updated: numbe
     } else if (run.execution_mode === 'clearml' && run.task_id) {
       try {
         getClearMLConfig();
-        const { getTask } = await import('$lib/server/clearml/tasks');
         const task = await getTask(run.task_id, getClearMLClient());
         if (task) {
+          if (task.status === 'in_progress' || task.status === 'running') {
+            await db
+              .update(runs)
+              .set({ execution_state: 'RUNNING', updated_at: new Date() })
+              .where(eq(runs.id, run.id));
+          }
+          const gpu = await gpuEvidenceForTask(task);
+          if (gpu.clearml_worker && !gpu.gpu_uuids.length) {
+            await recordRunEvent(run.id, 'run.assignment_evidence_incomplete', {
+              task_id: task.id,
+              worker: gpu.clearml_worker,
+              reason: 'worker found but no approved GPU UUID inventory',
+            });
+          } else if (gpu.gpu_uuids.length) {
+            await recordRunEvent(run.id, 'run.worker_assigned', {
+              task_id: task.id,
+              worker: gpu.clearml_worker,
+              worker_name: gpu.worker_name,
+              queue: gpu.queue,
+              gpu_uuids: gpu.gpu_uuids,
+              gpu_names: gpu.gpu_names,
+            });
+          }
+          // Validated metrics are optional evidence: scalar endpoint first,
+          // then the strict sandbox-smoke-v1 JSON log fallback. Provenance
+          // mismatches reject the payload; missing metrics never block status.
+          try {
+            const profiles = await loadRunProfiles();
+            const profile = profiles.find(
+              (p) => p.name === run.profile_name && p.version === run.profile_version,
+            );
+            const validated = await readValidatedTaskMetrics(
+              {
+                taskId: task.id,
+                runDisplayId: run.display_id,
+                headSha: run.head_sha,
+                repositoryId: run.repository_id,
+                profileName: run.profile_name,
+                profileVersion: run.profile_version,
+                attemptMarker: run.attempt_marker ?? '',
+                imageDigest: profile?.imageDigest ?? 'unknown',
+                taskTags: task.tags ?? [],
+              },
+              getClearMLClient(),
+            );
+            if (validated.status === 'ok' && Object.keys(validated.metrics).length) {
+              await recordRunMetric(run.id, validated.metrics);
+            }
+          } catch {
+            // Metric ingestion must never block status reconciliation.
+          }
           await applyClearMlRunStatus(run, task.status);
           updated += 1;
         }
@@ -830,7 +1147,6 @@ export async function reconcileRuns(): Promise<{ checked: number; updated: numbe
 }
 
 async function latestMetricsForJob(jobId: string): Promise<Record<string, number>> {
-  const { jobAttempts, metricEvents } = await import('$lib/db/schema');
   const attempts = await db
     .select({ id: jobAttempts.id })
     .from(jobAttempts)

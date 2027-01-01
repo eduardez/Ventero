@@ -62,8 +62,13 @@ flowchart LR
   autentica).
 - **Máquina de estados única** en `src/lib/schemas/domain.ts`; toda transición
   pasa por `canTransition`/`transitionJob`.
-- **Scheduler determinista** por política pura (`scheduler/policy.ts`): cuota,
-  BF16/VRAM, trust placement, estado `AVAILABLE`, anti-monopolio y antigüedad.
+- **ClearML programa y asigna**: ClearML es el único scheduler y asignador de
+  trabajos; Ventero encola la tarea, hace polling de su estado y observa
+  worker/cola/GPU como evidencia (nunca elige worker ni ofrece trabajo a nodos).
+  La política pura de `scheduler/policy.ts` solo decide colocación local para
+  la simulación DEV explícita. El antiguo flujo offer/claim/lease (`/node/claim`,
+  `/attempts/{id}/start|lease`) está retirado; sus tablas y filas históricas se
+  conservan para auditoría.
 - **Simulación explícita**: `SIMULATION_MODE=true` solo en desarrollo; en
   producción se rechaza. Sirve para demos y pruebas sin ClearML ni red externa.
 - **Runs de PR** (`src/lib/server/runs/`): un `/ventero run pr:<ref>` admitido
@@ -74,6 +79,12 @@ flowchart LR
   (`run_deliveries`: hilo de Discord + comentario en el PR vía GitHub App). El
   worker `runLoopOnce()` drena `run_deliveries` con reintentos y lease; el
   despacho real sigue tras `VENTERO_RUNS_DISPATCH_ENABLED`.
+- **Nodos Maritornes** (`/api/v1/node/*`): solo enrollment, heartbeat,
+  inventario, renovación de certificado y `reconcile` de solo lectura. Maritornes
+  instala y supervisa el subproceso ClearML Agent bajo consentimiento y política
+  local; no recibe ofertas ni ejecuta claims. `reconcileNode` devuelve
+  `scheduler: "clearml"`, `action_required: "none"` o `"reconcile_local_clearml_agent"`
+  si existe un intento histórico abierto.
 - **Descubrimiento de workers**: `syncClearmlWorkers()`
   (`src/lib/server/workers/inventory.ts` + `src/lib/server/clearml/workers.ts`)
   sincroniza workers ClearML al inventario local de forma idempotente y conserva
@@ -87,7 +98,7 @@ stateDiagram-v2
   [*] --> VALIDATING: POST /api/v1/jobs
   VALIDATING --> PENDING_REVIEW: validate
   PENDING_REVIEW --> APPROVED: approve
-  APPROVED --> WAITING_FOR_RESOURCES: dispatch (reserva)
+  APPROVED --> WAITING_FOR_RESOURCES: dispatch
   WAITING_FOR_RESOURCES --> QUEUED: task ClearML/sim encolada
   QUEUED --> STARTING --> RUNNING
   RUNNING --> COMPLETED
@@ -101,6 +112,29 @@ stateDiagram-v2
 Todas las transiciones viven en `JOB_TRANSITIONS` (`src/lib/schemas/domain.ts`);
 las dos incorporaciones recientes son `WAITING_FOR_RESOURCES → TIMED_OUT` y
 `STARTING → CANCELLING`.
+
+## Polling de ClearML
+
+`reconcileClearMlTasks()` (`src/lib/server/scheduler/runtime.ts`) consulta
+`tasks.get_by_id` para cada fila de `clearml_sync` cuyo intento siga abierto y
+el job local esté en `QUEUED|STARTING|RUNNING|CANCELLING`, excluyendo jobs de PR
+runs (esos los reconcilia `runs/service.ts`). Mapea el estado con
+`mapClearMlTaskStatus` + `clearmlTransitionPath`:
+
+- **Completado rápido**: una sola pasada puede recorrer `QUEUED → STARTING →
+RUNNING → COMPLETED`; el intento pasa a `FINISHED` y `clearml_sync` a
+  `terminal`.
+- **Cancelación**: con el job en `CANCELLING`, un `stopped` remoto mapea a
+  `CANCELLED`; si llega `completed` mientras se cancela, el estado local legal
+  es `CANCELLED`. Un estado terminal sin transición legal deja el job intacto,
+  marca `clearml_sync` como `terminal` y registra `scheduler.clearml_unmapped`.
+- **Asignación observada**: `observeTaskAssignment()` registra un único evento
+  `job.clearml_observed` por tarea/worker/cola con worker remoto, worker local
+  emparejado por `workers.clearml_id` o nombre, cola y evidencia GPU de
+  `gpuEvidenceForTask`. Nunca escribe una asignación decidida por Ventero.
+- **Sin duplicados**: solo se emiten eventos y transiciones si el estado local
+  cambia; reintentos, reinicios y pasadas repetidas son idempotentes. Errores de
+  red dejan el estado intacto para el siguiente poll.
 
 ## Datos
 
@@ -122,4 +156,5 @@ Tablas en `src/lib/db/schema.ts`: `principals`, `workers`, `jobs`,
 - `deploy/helm/cervantes-compute/`: preparación de chart para K3s; no aplicar sin
   autorización. `values.yaml` fija `SIMULATION_MODE: "false"` en producción.
 - Nodos Maritornes: alta por código de enrollment, certificados firmados por CA
-  interna y API `/api/v1/node/*` autenticada por mTLS.
+  interna y API `/api/v1/node/*` autenticada por mTLS (enrollment, heartbeat,
+  inventario, `reconcile` y renovación; sin claim/oferta/lease).

@@ -27,14 +27,14 @@ Fail-closed operator console for a contributed-GPU fleet. It integrates with the
 - Domain states, transitions, trust placement, and capabilities live in `src/lib/schemas/domain.ts`; every job mutation goes through `canTransition`.
 - Routes: login + overview, workers, jobs (+ 6-step creation wizard), queues, integrations, settings, users, audit, playground.
 - API: auth, overview, workers, jobs, attempts, queue, scheduling/simulate, config (+ rollback), reviews, integrations (+ test-connection), users, audit, nodes, enroll, node, outbox, uploads, health, Discord interactions/config/health and `discord/runs/{id}/replay`.
-- Jobs dispatch to ClearML tasks/queues; logs, events and artifacts come from REST adapters.
+- ClearML owns real queues, scheduling and worker assignment. Ventero enqueues a reviewed task, tracks its ID and polls for results; it never offers jobs to nodes. Maritornes supervises ClearML Agent under local consent and resource limits.
 - Worker discovery syncs ClearML workers into the local inventory idempotently, keeping local policy states (`PAUSED`/`DRAINING`/`QUARANTINED`/`PENDING_APPROVAL`).
 
 ## Capabilities and Constraints
 
 Confirmed:
 
-- Job lifecycle states and guarded transitions; dry-run scheduling preview using the scheduler's own policy function.
+- Job lifecycle states and guarded transitions. A dry-run preview is advisory only; it cannot assign a worker.
 - Worker inventory with trust profiles, lifecycle actions (pause, resume, drain, approve, quarantine) and explicit confirmation for changes.
 - Versioned operational config in PostgreSQL with author and UTC time; rollback requires confirmation.
 - Immutable audit log with correlation IDs and filters across actor, job, worker, type, severity, correlation.
