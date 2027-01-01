@@ -38,6 +38,53 @@ const savedEnv: Record<string, string | undefined> = {};
 const ACTOR = '910000000000000001';
 const OTHER = '910000000000000002';
 const RESOURCE_ROLES = [envValues.DISCORD_ROLE_RESEARCHER];
+const FIXTURE_PROJECT = 'vitest-project';
+const FIXTURE_TEMPLATE = 'vitest-template';
+
+async function seedFixtures(tag: string) {
+  if (!client) return null;
+  const image = 'pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime';
+  const digest = 'sha256:2b59b1b91885677814f78be1f8df48a25d5dc952eb6580eaecfefca510f9afd3';
+  const templateName = `${FIXTURE_TEMPLATE}-${tag}`;
+  const projectName = `${FIXTURE_PROJECT}-${tag}`;
+  await client.query(
+    `insert into template_versions (name, version, params_schema, image, image_digest, approved_by, approved_at)
+     values ($1,'1.0.0',$2::jsonb,$3,$4,'vitest',now())`,
+    [templateName, JSON.stringify({
+      type: 'object',
+      properties: {
+        seed: { type: 'integer', minimum: 1, default: 7 },
+        epochs: { type: 'integer', minimum: 1, maximum: 3, default: 1 },
+      },
+      additionalProperties: false,
+    }), image, digest],
+  );
+  const worker = await client.query(
+    `insert into workers (name, discord_role_id, capability, trust_profile, queue, israfel,
+       gpu_type, gpu_memory_gb, supports_bf16, state)
+     values ($1,'sim','{}','TRUSTED_SMOKE','vitest-queue',true,'NVIDIA GeForce GTX 1050',8,false,'AVAILABLE')
+     returning id`,
+    [`vitest-worker-${tag}`],
+  );
+  await client.query(
+    `insert into config_revisions (config_key, value, version, applied_by)
+     values ('discord.projects', $1::jsonb, $2, 'vitest')`,
+    [JSON.stringify({ projects: [{
+      id: projectName,
+      repo: 'example/venture-test',
+      templates: [templateName],
+      templateVersions: { [templateName]: '1.0.0' },
+      datasets: [],
+      allowedRoles: ['researcher', 'admin'],
+      allowedChannelIds: [envValues.DISCORD_ALLOWED_CHANNEL_IDS],
+      maxActiveJobs: 3,
+      maxRuntimeMinutes: 5,
+    }] }), `vitest-${tag}`],
+  );
+  await client.query(`insert into config_revisions (config_key, value, version, applied_by)
+     values ('discord.submissions', '{"enabled":true}'::jsonb, $1, 'vitest')`, [`vitest-${tag}`]);
+  return { projectName, templateName, workerId: worker.rows[0].id as string };
+}
 
 function fakeFetch(opts: { roles?: string[]; status?: number } = {}) {
   const roles = opts.roles ?? RESOURCE_ROLES;
@@ -51,7 +98,7 @@ function fakeFetch(opts: { roles?: string[]; status?: number } = {}) {
   }) as typeof fetch;
 }
 
-function cmd(id: string, actor = ACTOR, options: Record<string, string> = {}): DiscordInteraction {
+function cmd(id: string, templateName: string, projectName: string, actor = ACTOR): DiscordInteraction {
   return {
     id,
     application_id: envValues.DISCORD_CLIENT_ID,
@@ -61,7 +108,11 @@ function cmd(id: string, actor = ACTOR, options: Record<string, string> = {}): D
     member: { user: { id: actor, username: 'tester' }, roles: [envValues.DISCORD_ROLE_RESEARCHER] },
     data: {
       name: 'ventero',
-      options: [{ type: 1, name: 'submit', options: [{ type: 3, name: 'template', value: 'smoke-v1' }, { type: 3, name: 'params', value: 'seed=42 epochs=1' }] }],
+      options: [{ type: 1, name: 'submit', options: [
+        { type: 3, name: 'template', value: templateName },
+        { type: 3, name: 'project', value: projectName },
+        { type: 3, name: 'params', value: 'seed=7 epochs=1' },
+      ] }],
     },
   } as DiscordInteraction;
 }
@@ -104,24 +155,25 @@ afterEach(() => {
   }
 });
 
-async function cleanup(interactionIds: string[], submissionIds: string[]) {
+async function cleanup(interactionIds: string[], templateName: string, workerId: string) {
   if (!client) return;
-  for (const sid of submissionIds) {
-    await client.query('delete from discord_components where payload->>\'submission_id\' = $1', [sid]);
-    await client.query('delete from discord_submissions where id = $1', [sid]);
-  }
+  await client.query('delete from discord_components where actor_id = $1 and version = $2', [ACTOR, '1.0.0']);
+  await client.query('delete from discord_submissions where actor_id = $1 and template = $2', [ACTOR, templateName]);
   for (const iid of interactionIds) {
     await client.query('delete from discord_interactions where interaction_id = $1', [iid]);
   }
+  await client.query('delete from resource_reservations where worker_id = $1', [workerId]);
 }
 
 describe('Discord DEV submit pipeline', () => {
   it('previews, confirms once, denies cross-user replay and reports truthful cancel', async () => {
     if (!ready || !client) return;
     const tag = `${Date.now()}`;
+    const fixtures = await seedFixtures(tag);
+    if (!fixtures) return;
     const ids = [`vitest-submit-${tag}`, `vitest-confirm-${tag}`, `vitest-other-${tag}`, `vitest-replay-${tag}`, `vitest-cancel-${tag}`];
     const fetchImpl = fakeFetch();
-    const submitted = await processInteraction('{}', cmd(ids[0]), { fetchImpl });
+    const submitted = await processInteraction('{}', cmd(ids[0], fixtures.templateName, fixtures.projectName), { fetchImpl });
     const body = submitted.body as { data?: { content?: string; components?: Array<{ components: Array<{ custom_id: string }> }> } };
     expect(submitted.status).toBe(200);
     expect(body.data?.content).toMatch(/Preview/);
@@ -151,13 +203,14 @@ describe('Discord DEV submit pipeline', () => {
       [displayId, ACTOR],
     )).rows[0];
     expect(jobRow.origin).toBe('DISCORD');
+    expect(jobRow.project).toBe(fixtures.projectName);
     expect(jobRow.environment).toBe('development');
     expect(jobRow.official).toBe(false);
 
     const cancel = await processInteraction(
       JSON.stringify({}),
       {
-        ...cmd(ids[4]),
+        ...cmd(ids[4], fixtures.templateName, fixtures.projectName),
         data: { name: 'ventero', options: [{ type: 1, name: 'cancel', options: [{ type: 3, name: 'job', value: displayId }] }] },
       } as DiscordInteraction,
       { fetchImpl },
@@ -177,6 +230,9 @@ describe('Discord DEV submit pipeline', () => {
     await client.query('delete from reviews where job_id = $1', [jobRow.id]);
     await client.query('delete from audit_events where job_id = $1', [jobRow.id]);
     await client.query('delete from jobs where id = $1', [jobRow.id]);
-    await cleanup(ids, []);
+    await cleanup(ids, fixtures.templateName, fixtures.workerId);
+    await client.query(`delete from config_revisions where applied_by = 'vitest' and (version = $1 or value->'projects' @> $2::jsonb)`, [`vitest-${tag}`, JSON.stringify([{ id: fixtures.projectName }])]);
+    await client.query('delete from template_versions where name = $1', [fixtures.templateName]);
+    await client.query('delete from workers where id = $1', [fixtures.workerId]);
   });
 });

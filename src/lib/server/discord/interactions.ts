@@ -269,17 +269,19 @@ async function submitPreview(actor: ActorContext, interaction: DiscordInteractio
     return ephemeral('This DEV environment is not running the simulation backend; submissions are closed.');
   }
   const projects = projectsForRoles(await loadProjects(), actor.entitlements.roles);
-  const requestedProject = options.project?.trim() || projects[0]?.id || 'demo';
+  const requestedProject = options.project?.trim() || projects[0]?.id || '';
   const project = projects.find((p) => p.id === requestedProject);
-  if (!project) return ephemeral(`Project \`${requestedProject}\` is not available to your role.`);
+  if (!project) return ephemeral(projects.length ? `Project \`${requestedProject}\` is not available to your role.` : 'No project policy is configured for your roles.');
   if (!channelAllowed(project, actor.channelId)) {
     return ephemeral('This channel is not allowed for that project. Use the project research channel.');
   }
-  const templateName = options.template?.trim() || 'smoke-v1';
-  if (!project.templates.includes(templateName)) {
-    return ephemeral(`Template \`${templateName}\` is not enabled for project \`${project.id}\`.`);
+  const templateName = options.template?.trim() || project.templates[0] || '';
+  if (!templateName || !project.templates.includes(templateName)) {
+    return ephemeral(`Template \`${templateName || '(none)'}\` is not enabled for project \`${project.id}\`.`);
   }
-  const templateVersion = await getApprovedTemplate(templateName, '1.0.0');
+  const version = project.templateVersions[templateName];
+  if (!version) return ephemeral(`Template \`${templateName}\` has no approved version configured for project \`${project.id}\`.`);
+  const templateVersion = await getApprovedTemplate(templateName, version);
   const defaults = defaultsForTemplate(templateVersion);
   if (defaults.dataset && !project.datasets.includes(defaults.dataset)) {
     return ephemeral(`Dataset \`${defaults.dataset}\` is not allowed for project \`${project.id}\`.`);
@@ -302,8 +304,9 @@ async function submitPreview(actor: ActorContext, interaction: DiscordInteractio
     maxActiveJobs: project.maxActiveJobs,
     maxRuntimeMinutes: project.maxRuntimeMinutes,
   });
-  if (preview.issues.length) {
-    return ephemeral(`Preview has issues:\n${preview.issues.map((i) => `- ${i}`).join('\n')}`);
+  const hardIssues = preview.issues.filter((i) => !i.startsWith('max_runtime_minutes clamped'));
+  if (hardIssues.length) {
+    return ephemeral(`Preview has issues:\n${hardIssues.map((i) => `- ${i}`).join('\n')}`);
   }
   const summaryHash = preview.manifest_hash;
   const now = new Date(deps.now());
@@ -423,8 +426,8 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
       '`/ventero ping` — reachability check',
       '`/ventero whoami` — resolved Ventero identity and roles',
       '`/ventero templates` — approved templates',
-      '`/ventero preview template:smoke-v1 params:"seed=42 epochs=1"` — dry-run preview, no reservations',
-      '`/ventero submit template:smoke-v1 params:"seed=42 epochs=1"` — preview + confirm button (simulation DEV only)',
+      '`/ventero preview template:<name> params:"key=value"` — dry-run preview, no reservations',
+      '`/ventero submit template:<name> params:"key=value"` — preview + confirm button (simulation DEV only)',
       '`/ventero jobs [state]` — your recent jobs',
       '`/ventero status job:CL-000001` — job status',
       '`/ventero cancel job:CL-000001` — cancel a job you own',
@@ -458,11 +461,13 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
     const projects = projectsForRoles(await loadProjects(), actor.entitlements.roles);
     const project = projects[0];
     if (!project) return ephemeral('No project is available to your roles.');
-    const templateName = options.template?.trim() || 'smoke-v1';
-    if (!project.templates.includes(templateName)) {
-      return ephemeral(`Template \`${templateName}\` is not enabled for project \`${project.id}\`.`);
+    const templateName = options.template?.trim() || project.templates[0] || '';
+    if (!templateName || !project.templates.includes(templateName)) {
+      return ephemeral(`Template \`${templateName || '(none)'}\` is not enabled for project \`${project.id}\`.`);
     }
-    const template = await getApprovedTemplate(templateName, '1.0.0');
+    const version = project.templateVersions[templateName];
+    if (!version) return ephemeral(`Template \`${templateName}\` has no approved version configured for project \`${project.id}\`.`);
+    const template = await getApprovedTemplate(templateName, version);
     const defaults = defaultsForTemplate(template);
     const preview = await previewTemplate({
       template,
@@ -624,12 +629,15 @@ export async function handleComponent(interaction: DiscordInteraction, actor: Ac
   if (!project.templates.includes(template.name)) {
     return ephemeral('This template is no longer enabled for that project.');
   }
+  if (project.templateVersions[template.name] !== template.version) {
+    return ephemeral('This template version is no longer approved for that project.');
+  }
   const parsedManifest = parseManifest(manifest);
   if (parsedManifest.hash !== submission.summary_hash) {
     return ephemeral('The approved summary does not match the template/manifest. No job was created.');
   }
   const admissionInput: AdmissionInput = {
-    repo: 'cervanteslabs/discord-smoke',
+    repo: project.repo,
     project: project.id,
     manifest: parsedManifest.manifest,
     template: { name: template.name, version: template.version },

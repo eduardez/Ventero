@@ -3,7 +3,7 @@
  * Purpose: Approved template resolution, typed param defaults/validation and
  *          read-only previews (manifest, limits, quota outcome, scheduling
  *          dry-run) for Discord research commands. No reservation, no writes.
- * Backlinks: src/lib/server/discord/research.ts, scripts/seed-db.js,
+ * Backlinks: src/lib/server/discord/interactions.ts,
  *            src/lib/server/scheduler/policy.ts
  * Last: 2027-01-01
  */
@@ -44,19 +44,6 @@ export interface TemplateDefaults {
   vram_gb_required: number;
 }
 
-const SMOKE_TEMPLATE_DEFAULTS: Record<string, TemplateDefaults> = {
-  'smoke-v1': {
-    kind: 'smoke',
-    entrypoint: 'train.py',
-    params: { seed: 42, epochs: 1, synthetic: true },
-    resources: { cpu: 2, ram_gb: 4, gpu: 1 },
-    max_runtime_minutes: 5,
-    dataset: 'synthetic-v1',
-    needs_bf16: false,
-    vram_gb_required: 1,
-  },
-};
-
 export async function listApprovedTemplates(): Promise<TemplateVersion[]> {
   const rows = await db
     .select()
@@ -93,8 +80,6 @@ export async function getApprovedTemplate(name: string, version: string): Promis
 }
 
 export function defaultsForTemplate(template: TemplateVersion): TemplateDefaults {
-  const fixture = SMOKE_TEMPLATE_DEFAULTS[template.name];
-  if (fixture) return structuredClone(fixture);
   const schema = template.params_schema;
   const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
   const params: Record<string, unknown> = {};
@@ -130,12 +115,7 @@ export function validateParams(
   for (const [key, raw] of Object.entries(overrides)) {
     const spec = props[key];
     if (!spec) {
-      // Fixture templates accept only their declared keys.
-      if (Object.keys(props).length > 0 && !['seed', 'epochs', 'synthetic'].includes(key)) {
-        issues.push({ param: key, message: 'unknown parameter' });
-        continue;
-      }
-      merged[key] = raw;
+      issues.push({ param: key, message: 'unknown parameter' });
       continue;
     }
     const type = typeof spec.type === 'string' ? spec.type : undefined;
@@ -164,14 +144,6 @@ export function validateParams(
       else issues.push({ param: key, message: `must be one of ${spec.enum.join(', ')}` });
     } else {
       merged[key] = raw;
-    }
-  }
-  if (template.name === 'smoke-v1') {
-    const allowed = ['seed', 'epochs', 'synthetic'];
-    for (const key of Object.keys(merged)) {
-      if (!allowed.includes(key)) {
-        issues.push({ param: key, message: 'unknown parameter for smoke-v1' });
-      }
     }
   }
   return { params: merged, issues };

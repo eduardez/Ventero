@@ -45,8 +45,8 @@ export const MANAGED_COMMANDS: CommandDefinition[] = [
         name: 'preview',
         description: 'Dry-run a template preview; reserves nothing and launches nothing.',
         options: [
-          { type: OPTION_TYPE.string, name: 'template', description: 'Template name (default smoke-v1)', required: true },
-          { type: OPTION_TYPE.string, name: 'params', description: 'key=value pairs, e.g. seed=42 epochs=1', required: false },
+          { type: OPTION_TYPE.string, name: 'template', description: 'Template name', required: true },
+          { type: OPTION_TYPE.string, name: 'params', description: 'key=value overrides', required: false },
         ],
       },
       { type: OPTION_TYPE.subcommand, name: 'help', description: 'Show available Ventero commands.' },
@@ -100,9 +100,9 @@ export const MANAGED_COMMANDS: CommandDefinition[] = [
         name: 'submit',
         description: 'Prepare a simulation job submission for review.',
         options: [
-          { type: OPTION_TYPE.string, name: 'template', description: 'Template name (default smoke-v1)', required: false },
-          { type: OPTION_TYPE.string, name: 'params', description: 'key=value pairs, e.g. seed=42 epochs=1', required: false },
-          { type: OPTION_TYPE.string, name: 'project', description: 'Project (default demo)', required: false },
+          { type: OPTION_TYPE.string, name: 'template', description: 'Template name', required: false },
+          { type: OPTION_TYPE.string, name: 'params', description: 'key=value overrides', required: false },
+          { type: OPTION_TYPE.string, name: 'project', description: 'Project policy ID', required: false },
         ],
       },
     ],

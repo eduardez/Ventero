@@ -15,25 +15,15 @@ import type { Role } from '$lib/schemas/domain';
 
 export interface ProjectPolicy {
   id: string;
+  repo: string;
   templates: string[];
+  templateVersions: Record<string, string>;
   datasets: string[];
   allowedRoles: Role[];
   allowedChannelIds: string[];
   maxActiveJobs: number;
   maxRuntimeMinutes: number;
 }
-
-export const DEFAULT_PROJECTS: ProjectPolicy[] = [
-  {
-    id: 'demo',
-    templates: ['smoke-v1'],
-    datasets: ['synthetic-v1'],
-    allowedRoles: ['researcher', 'admin'],
-    allowedChannelIds: [],
-    maxActiveJobs: 2,
-    maxRuntimeMinutes: 5,
-  },
-];
 
 async function latestConfigValue(key: string): Promise<unknown> {
   const [row] = await db
@@ -54,24 +44,34 @@ function positiveInt(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : fallback;
 }
 
-/** Load project policy from config, falling back to the DEV fixture project. */
+/** Load project policy from PostgreSQL config. Missing/invalid policy is empty (fail closed). */
 export async function loadProjects(): Promise<ProjectPolicy[]> {
   const raw = await latestConfigValue('discord.projects');
   const list = raw && typeof raw === 'object' && Array.isArray((raw as { projects?: unknown }).projects)
     ? (raw as { projects: unknown[] }).projects
-    : DEFAULT_PROJECTS;
+    : [];
   const projects: ProjectPolicy[] = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
     const id = typeof rec.id === 'string' ? rec.id.trim() : '';
-    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) continue;
+    const repo = typeof rec.repo === 'string' ? rec.repo.trim() : '';
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id) || !repo) continue;
     const roles = strArray(rec.allowedRoles).filter((r): r is Role =>
       ['admin', 'reviewer', 'researcher'].includes(r),
     );
+    const versionsRaw = rec.templateVersions;
+    const templateVersions: Record<string, string> = {};
+    if (versionsRaw && typeof versionsRaw === 'object' && !Array.isArray(versionsRaw)) {
+      for (const [name, version] of Object.entries(versionsRaw as Record<string, unknown>)) {
+        if (typeof version === 'string' && version.trim()) templateVersions[name] = version.trim();
+      }
+    }
     projects.push({
       id,
+      repo,
       templates: strArray(rec.templates),
+      templateVersions,
       datasets: strArray(rec.datasets),
       allowedRoles: roles.length ? roles : ['researcher'],
       allowedChannelIds: strArray(rec.allowedChannelIds),
@@ -79,7 +79,7 @@ export async function loadProjects(): Promise<ProjectPolicy[]> {
       maxRuntimeMinutes: positiveInt(rec.maxRuntimeMinutes, 5),
     });
   }
-  return projects.length ? projects : DEFAULT_PROJECTS;
+  return projects;
 }
 
 export function projectsForRoles(projects: readonly ProjectPolicy[], roles: readonly Role[]): ProjectPolicy[] {
