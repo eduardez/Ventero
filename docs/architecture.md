@@ -79,6 +79,18 @@ flowchart LR
   (`run_deliveries`: hilo de Discord + comentario en el PR vía GitHub App). El
   worker `runLoopOnce()` drena `run_deliveries` con reintentos y lease; el
   despacho real sigue tras `VENTERO_RUNS_DISPATCH_ENABLED`.
+  `finalizeRun` es idempotente y produce exactamente un lote terminal; el
+  drenaje renderiza cada entrega con el estado de su propio evento y suprime
+  terminales repetidos (nonces cortos y distintos). La reconciliación recupera
+  intents ambiguos (bind único por `attempt_marker` con el estado remoto real,
+  nunca re-encola a ciegas), repara runs huérfanos vía `finalizeRun` y libera
+  intents por operador de forma idempotente. Las métricas se ingieren con
+  `readValidatedTaskMetrics` (escalares → fallback estricto JSON
+  `sandbox-smoke-v1` con validación de etiquetas, procedencia y límites; el
+  fallo de transporte se distingue de la ausencia de evidencia y nunca
+  bloquea el estado). El ingreso por Discord pasa exclusivamente por el
+  endpoint firmado Ed25519 (`/api/v1/discord/interactions`), verificado sobre
+  el cuerpo crudo antes de parsear JSON.
 - **Nodos Maritornes** (`/api/v1/node/*`): solo enrollment, heartbeat,
   inventario, renovación de certificado y `reconcile` de solo lectura. Maritornes
   instala y supervisa el subproceso ClearML Agent bajo consentimiento y política
