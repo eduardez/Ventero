@@ -1,6 +1,6 @@
 # File: configs/workers.example.yaml
-# Purpose: Worker fixture catalog mirroring scripts/seed-db.js.
-# Backlinks: scripts/seed-db.js, tests/scheduler.test.ts
+# Purpose: Worker fixture catalog example.
+# Backlinks: tests/scheduler.test.ts
 # Last: 2025-12-30
 workers:
   - name: israfel

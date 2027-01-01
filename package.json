@@ -17,7 +17,6 @@
     "test:e2e:headed": "playwright test --headed",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "node scripts/seed-db.js",
     "discord:doctor": "bun scripts/discord/doctor.ts",
     "discord:commands:plan": "bun scripts/discord/commands.ts plan",
     "discord:commands:apply": "bun scripts/discord/commands.ts apply --apply",

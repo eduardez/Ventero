@@ -40,7 +40,7 @@ DISCORD_DEV_GUILD_ID=<guild-id-decimal>
 
 ## 3. Primero OAuth2
 
-1. `bun run db:migrate && bun run db:seed`.
+1. `bun run db:migrate`.
 2. `bun run dev`.
 3. Abrir `http://localhost:5173/api/v1/auth` (redirige a Discord) o
    `...&format=json` para obtener la URL.
@@ -101,4 +101,4 @@ bun run discord:commands:rollback
 - Botón "Confirmar" caducado: `/ventero submit` de nuevo; TTL 10 minutos.
 - Rol revocado: confirmación deniega y auditoría registra
   `discord.dispatch_denied`.
-- Tras reiniciar esquema: `make db:generate && make db:migrate && make db:seed`.
+- Tras reiniciar esquema: `make db:generate && make db:migrate`. La política de proyectos (`discord.projects`) y los templates aprobados se crean explícitamente en PostgreSQL; no hay seed de ejemplo.

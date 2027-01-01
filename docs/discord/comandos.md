@@ -17,7 +17,7 @@ Solo guild DEV, solo registro por `scripts/discord/commands.ts`.
 
 ## Confirmación
 
-1. `/ventero submit template:smoke-v1 params:"seed=42 epochs=1"`.
+1. `/ventero submit template:<name> project:<project-id> params:"key=value"`.
 2. Revisar resumen y pulsar **Confirm submission** o **Discard**.
 3. La confirmación:
    - reivindica el componente de forma atómica;

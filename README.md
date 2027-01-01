@@ -25,7 +25,6 @@ remain disabled until a pilot ADR and production configuration exist.
 | `deploy/helm/` | `cervantes-compute` chart (preparation; **do not apply** without authorization) |
 | `deploy/compose/` | dev stack: postgres + app (simulation enabled) |
 | `examples/` | Example manifests (GPU smoke and PyTorch training) |
-| `scripts/seed-db.js` | Idempotent seed: fixture workers + dev principals by role |
 | `tests/` | Vitest: domain, scheduler, admission, nodes, simulation, Discord/OAuth offline suites |
 
 ## Local development
@@ -33,16 +32,15 @@ remain disabled until a pilot ADR and production configuration exist.
 ```bash
 make setup                   # bun install
 make dev                     # docker compose up -> http://localhost:5173
-make db:generate && make db:migrate && make db:seed
+make db:generate && make db:migrate
 ```
 
-Standalone app: `bun run dev`. In development, without Discord credentials
-configured, `/login` redirects to `/overview` with a local admin. Production
-never enables that fallback: missing OAuth configuration fails closed. With
-`DISCORD_CLIENT_ID/SECRET/GUILD_ID` and `DISCORD_ROLE_*` configured, OAuth2 maps
-guild roles. Discord DEV setup, signed interactions and command registration
-are documented in `docs/discord/`; production remains blocked as described in
-that folder and `docs/deployment-guide.md`.
+Standalone app: `bun run dev`. No authentication fallback exists: `/login`
+stays on the login page and protected routes fail closed until
+`DISCORD_CLIENT_ID/SECRET/GUILD_ID` and `DISCORD_ROLE_*` are configured and
+OAuth2 maps guild roles. Discord DEV setup, signed interactions and command
+registration are documented in `docs/discord/`; production remains blocked as
+described in that folder and `docs/deployment-guide.md`.
 
 Checks: `bun run check` (svelte-check), `bun run lint:types` (tsc),
 `bun run test` (Vitest), `bun run build`.

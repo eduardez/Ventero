@@ -11,18 +11,15 @@
 ```bash
 make setup
 make db:migrate
-make db:seed
 bun run dev
 ```
 
-Sin credenciales Discord en desarrollo, la app entra como admin de desarrollo
-(`/login` redirige a `/overview`). Ese fallback está deshabilitado con
-`APP_ENV=production` (o `NODE_ENV=production` si `APP_ENV` no está definido).
-Para probar el login OAuth2, configura `DISCORD_CLIENT_ID/SECRET/GUILD_ID` y
-`DISCORD_ROLE_*`; mantén `APP_ENV=development` para el flujo DEV. Las
-interacciones firmadas `/ventero` y el registro de comandos son exclusivamente
-DEV (`docs/discord/instalacion-dev.md`); producción sigue cerrada hasta el ADR
-de piloto.
+No hay auto-login ni fallback de desarrollo. Para entrar, configura
+`DISCORD_CLIENT_ID/SECRET/GUILD_ID` y `DISCORD_ROLE_*` y usa el login OAuth2;
+sin esa configuración la app falla cerrado. Mantén `APP_ENV=development` para
+el flujo DEV. Las interacciones firmadas `/ventero` y el registro de comandos
+son exclusivamente DEV (`docs/discord/instalacion-dev.md`); producción sigue
+cerrada hasta el ADR de piloto.
 
 ## Modo simulación
 
@@ -54,7 +51,8 @@ bun run build
 
 - Esquema: `src/lib/db/schema.ts`.
 - Migraciones: `drizzle/` (`make db:generate`, `make db:migrate`).
-- Seed idempotente: `scripts/seed-db.js` (`make db:seed`).
+- La base no se puebla con datos de ejemplo; workers, plantillas y política de
+  proyectos se crean por los flujos operativos.
 
 ## Convenciones
 

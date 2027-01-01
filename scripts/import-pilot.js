@@ -5,11 +5,11 @@
  *          Reads a snapshot JSON (no network) of tasks from the authorized
  *          project, maps each task id via clearml_sync, marks runs
  *          origin:'IMPORTED' and never attributes a person by hostname.
- * Backlinks: src/lib/db/schema.ts, scripts/seed-db.js, docs/
- * Last: 2025-12-31
+ * Backlinks: src/lib/db/schema.ts, docs/
+ * Last: 2027-01-01
  *
  * Snapshot shape: [{ task_id, name, project, status, created, started, completed, tags? }]
- * File: argument 1, or $PILOT_TASKS_FILE, or scripts/fixtures/pilot-tasks.json.
+ * File: argument 1 or $PILOT_TASKS_FILE (required; no bundled fixture).
  * Re-running with the same snapshot inserts nothing (clearml_sync key).
  */
 
@@ -31,10 +31,8 @@ const STATE_BY_STATUS = {
 };
 
 function loadSnapshot() {
-  const file =
-    process.argv[2] ||
-    process.env.PILOT_TASKS_FILE ||
-    path.join(import.meta.dirname, 'fixtures', 'pilot-tasks.json');
+  const file = process.argv[2] || process.env.PILOT_TASKS_FILE;
+  if (!file) throw new Error('snapshot file argument or PILOT_TASKS_FILE is required');
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!Array.isArray(raw)) throw new Error('snapshot must be an array of tasks');
   return { file, tasks: raw };
@@ -52,6 +50,10 @@ async function main() {
       if (!t || typeof t.task_id !== 'string' || !t.task_id) {
         throw new Error(`invalid task entry: ${JSON.stringify(t)}`);
       }
+      if (typeof t.project !== 'string' || !t.project.trim()) {
+        throw new Error(`task ${t.task_id} is missing a project`);
+      }
+      const project = t.project.trim();
       const [existingSync] = (
         await client.query('SELECT clearml_task_id FROM clearml_sync WHERE clearml_task_id = $1 LIMIT 1', [
           t.task_id,
@@ -70,19 +72,20 @@ async function main() {
         source: 'clearml-pilot',
         task_id: t.task_id,
         task_name: t.name ?? t.task_id,
-        project: t.project ?? 'unknown',
+        project,
         tags: Array.isArray(t.tags) ? t.tags : [],
       };
       await client.query(
         `INSERT INTO jobs
-          (display_id, repo, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
+          (display_id, repo, project, commit_sha, manifest_json, manifest_hash, kind, trust_profile,
            image, image_digest, owner_discord_user_id, guild_id, state, state_machine,
            priority, origin, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,'imported','TRUSTED_SMOKE','unknown','unknown',$6,$7,$8,'import',$9,'IMPORTED',$10,$10)
+         VALUES ($1,$2,$3,$4,$5,$6,'imported','TRUSTED_SMOKE','unknown','unknown',$7,$8,$9,'import',$10,'IMPORTED',$11,$11)
          ON CONFLICT (display_id) DO NOTHING`,
         [
           displayId,
-          manifest.project,
+          project,
+          project,
           t.task_id,
           JSON.stringify(manifest),
           'imported',

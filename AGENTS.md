@@ -52,8 +52,7 @@ layering rules live in `docs/architecture.md`.
   (via `transitionJob`).
 - Checks: `bun run check`, `bun run lint:types`, `bun run test`.
 - Drizzle: schema `src/lib/db/schema.ts`, migrations in `drizzle/`
-  (`make db:generate`, `make db:migrate`, `make db:seed` via
-  `scripts/seed-db.js`).
+  (`make db:generate`, `make db:migrate`). Do not seed sample data.
 - RBAC fail-closed: `resolveSession`/`requireCapability`; no cookie -> 401.
   `X-Discord-User-ID` never authenticates. Lifecycle:
   `src/routes/api/v1/jobs/[id]/[action]/+server.ts`.
@@ -117,7 +116,7 @@ layering rules live in `docs/architecture.md`.
   overlay or 500, not as a Vitest failure).
 - Standard repository checks: `bun run check`, `bun run lint:types`,
   `bun run test`; for a production build, `bun run build`.
-- `make db:generate` / `make db:migrate` / `make db:seed` for the database
+- `make db:generate` / `make db:migrate` for the database
   cycle; do not apply schema changes to a real database without authorization.
 - Tests: behavior, limits, invariants, transitions, precedence, and real
   errors. No plumbing asserts, mock echoes, or source-text checks.

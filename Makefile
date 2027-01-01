@@ -4,7 +4,7 @@
 # Last: 2025-12-30
 
 SHELL := /bin/bash
-.PHONY: setup dev down build start check lint test test\:e2e db\:generate db\:migrate db\:seed docker\:build docker\:push helm\:lint helm\:template
+.PHONY: setup dev down build start check lint test test\:e2e db\:generate db\:migrate docker\:build docker\:push helm\:lint helm\:template
 
 setup:
 	bun install --frozen-lockfile --ignore-scripts
@@ -38,9 +38,6 @@ db\:generate:
 
 db\:migrate:
 	bun run db:migrate
-
-db\:seed:
-	bun run db:seed
 
 docker\:build:
 	docker build -t cervantes-compute:$${TAG:-dev} .
