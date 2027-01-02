@@ -57,6 +57,8 @@ import { simulationEnabled } from '$lib/server/execution/mode';
 import { scheduleSimulation, releaseJobResources } from '$lib/server/simulation';
 import type { Principal } from '$lib/server/auth/session';
 import { parsePrReference } from '$lib/server/runs/parse';
+import { clampLogLines, readRunLogs } from '$lib/server/logs/read';
+import { sanitizeForDiscord } from '$lib/server/logs/sanitize';
 import { cancelRun, lookupRun, submitRun } from '$lib/server/runs/service';
 import { runs } from '$lib/db/schema';
 import { runtimeDiscordConfig } from '$lib/server/integrations/runtime';
@@ -180,6 +182,7 @@ function canUseCommand(entitlements: DiscordEntitlements, command: string): bool
     case 'run':
     case 'rerun':
     case 'queues':
+    case 'logs':
       return entitlements.has('admin') || entitlements.has('reviewer') || entitlements.has('researcher');
     default:
       return false;
@@ -579,6 +582,40 @@ async function handleRunStatus(actor: ActorContext, rawRun: string): Promise<Int
   return ephemeral(lines.join('\n'));
 }
 
+/**
+ * `/ventero logs run:<id> [lines]`: visible-run gate then last N sanitized log
+ * lines (default 25, max 100). Live ClearML tail falls back to the stored
+ * excerpt; never exposes more than 100 lines inline.
+ */
+async function handleRunLogs(
+  actor: ActorContext,
+  rawRun: string,
+  rawLines: string | undefined,
+  deps: Deps,
+): Promise<InteractionResponseBody> {
+  const run = await visibleRun(actor, rawRun);
+  if (!run) return ephemeral('No such run for your project. Cross-project access is denied.');
+  const lines = clampLogLines(rawLines);
+  let read: Awaited<ReturnType<typeof readRunLogs>>;
+  try {
+    read = await readRunLogs(run, lines, { fetchImpl: deps.fetchImpl });
+  } catch {
+    return ephemeral(`Could not read logs for \`${run.display_id}\` right now. Fail-closed; try again later.`);
+  }
+  if (!read.lines.length) {
+    return ephemeral(`No console log lines recorded yet for \`${run.display_id}\` (\`${run.execution_state}\`).`);
+  }
+  const safe = read.lines.slice(-lines).map((line) => sanitizeForDiscord(line, 180));
+  const body = safe.join('\n');
+  const header = `**Run \`${run.display_id}\` · \`${run.execution_state}\` · last ${safe.length} log line(s)**`;
+  const preview = `${header}\n\`\`\`text\n${body}\n\`\`\``;
+  const footer = `\nSource: ${read.source}. Redaction is best-effort; full logs stay in ClearML.`;
+  const content = preview.length + footer.length > 1900
+    ? `${preview.slice(0, 1880 - footer.length)}\n…\n(truncated; use lines: to narrow)\`\`\``.slice(0, 1900)
+    : preview + footer;
+  return ephemeral(content);
+}
+
 /** A run is visible to its requester, project members standing in the bound channel or run thread, and admins. */
 async function visibleRun(actor: ActorContext, rawRun: string) {
   const run = await lookupRun(rawRun);
@@ -711,6 +748,7 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
       '`/ventero status run:V-1042` — PR run status',
       '`/ventero cancel run:V-1042` — cancel a PR run (requester or operator)',
       '`/ventero rerun run:V-1042` — deliberate rerun after confirmation',
+      '`/ventero logs run:V-1042 [lines:25]` — last sanitized console log lines (max 100)',
       '`/ventero queues` — ClearML queues authorized for you in this channel project',
     ];
     return ephemeral(lines.join('\n'));
@@ -769,6 +807,7 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
   if (name === 'queues') return handleQueuesCommand(actor);
   if (name === 'run') return handleRunCommand(actor, interaction, options, deps);
   if (name === 'status' && options.run) return handleRunStatus(actor, options.run);
+  if (name === 'logs' && options.run) return handleRunLogs(actor, options.run, options.lines, deps);
   if (name === 'cancel' && options.run) return handleRunCancel(actor, interaction, options.run, deps);
   if (name === 'rerun') return handleRunRerun(actor, interaction, options, deps);
   if (name === 'submit') return submitPreview(actor, interaction, options, deps);

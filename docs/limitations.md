@@ -61,3 +61,13 @@
   documentado manualmente y tests de dominio/API en Vitest.
 - **Métricas del sistema**: `/metrics` Prometheus no está expuesto; el chart deja
   `serviceMonitor` preparado pero desactivado.
+
+## Redacción de logs (best-effort)
+
+El saneado de logs de entrenamiento hacia Discord (`/ventero logs`, hilo del
+run) y hacia el extracto `<details>` del comentario de PR (solo con
+`logExcerptPublic: true` en el perfil) es **best-effort**: cubre códigos de
+control/ANSI, menciones, markdown, triggers de slash y patrones comunes de
+secretos (`Bearer`, `ghp_`, `glpat-`, `AKIA…`, `api_key=`, claves ClearML,
+IPs/hosts internos). No sustituye la higiene de no escribir secretos en los
+logs. Los logs completos nunca salen de ClearML ni se persisten en Ventero.

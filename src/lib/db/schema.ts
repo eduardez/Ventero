@@ -478,6 +478,7 @@ export const runs = pgTable(
     // effective max runtime cap used at admission/dispatch.
     requested_queue: text('requested_queue'),
     max_runtime_minutes: integer('max_runtime_minutes'),
+    thread_status_message_id: text('thread_status_message_id'),
   },
   (table) => [
     uniqueIndex('runs_active_key_unique').on(table.active_key),
@@ -676,3 +677,15 @@ export const integrationSecrets = pgTable(
   },
   (table) => [uniqueIndex('integration_secrets_integration_key_unique').on(table.integration, table.key)],
 );
+
+// Run log delivery cursors — per-run ClearML log cursor (last scroll id and
+// last event timestamp for restart-safe incremental fetch) plus the interval
+// gate for Discord thread status edits. Full logs stay in ClearML; this table
+// stores only cursor and status metadata.
+export const runLogCursors = pgTable('run_log_cursors', {
+  run_id: uuid('run_id').primaryKey(),
+  last_scroll_id: text('last_scroll_id'),
+  last_event_timestamp: text('last_event_timestamp'),
+  last_status_at: timestamp('last_status_at', { withTimezone: true }),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

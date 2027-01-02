@@ -107,6 +107,15 @@ export const MANAGED_COMMANDS: CommandDefinition[] = [
       },
       {
         type: OPTION_TYPE.subcommand,
+        name: 'logs',
+        description: 'Show the last sanitized console log lines for a PR run (default 25).',
+        options: [
+          { type: OPTION_TYPE.string, name: 'run', description: 'Run display ID (e.g. V-1042)', required: true },
+          { type: OPTION_TYPE.string, name: 'lines', description: 'Lines to show (default 25, max 100)', required: false },
+        ],
+      },
+      {
+        type: OPTION_TYPE.subcommand,
         name: 'rerun',
         description: 'Rerun a prior run with new confirmation (new attempt, same PR or current head).',
         options: [

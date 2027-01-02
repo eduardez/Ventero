@@ -15,6 +15,13 @@ paths = ['''^tests/.*\.test\.ts$''']
 regexTarget = "match"
 regexes = ['''^(1|2|3|4|5)23456789012345678$''', '''^123456789012345678$''']
 
+# The sanitizer test fixture must contain synthetic secret-shaped strings
+# (AKIA…, ghp_…, glpat-…, api_key=…, password: …) — that is the feature
+# under test. These are fabricated; no real credentials exist.
+[[allowlists]]
+description = "Synthetic sanitizer fixtures (feature under test)"
+paths = ['''^tests/logs-sanitize\.test\.ts$''']
+
 # contracts/rfc9421/vectors.json holds public test vectors with random-looking
 # nonce/key fields matching generic-api-key. No real credentials exist there.
 [[allowlists]]

@@ -40,6 +40,7 @@ import { authorizeQueueSelection } from '$lib/server/queues/catalog';
 import { clearmlTransitionPath, getTask, listTasks, mapClearMlTaskStatus, stopTask } from '$lib/server/clearml/tasks';
 import { getClearMLClient, getClearMLConfig } from '$lib/server/clearml/client';
 import { readValidatedTaskMetrics } from '$lib/server/clearml/metrics';
+import { syncRunLogs } from '$lib/server/logs/sync';
 import { gpuEvidenceForTask } from './gpu';
 import { executionMode, simulationEnabled } from '$lib/server/execution/mode';
 import { registerSimulationHook, scheduleSimulation } from '$lib/server/simulation';
@@ -1426,6 +1427,13 @@ export async function reconcileRuns(): Promise<{ checked: number; updated: numbe
             // Metric ingestion must never block status reconciliation.
           }
           await applyClearMlRunStatus(run, task.status);
+          // Incremental console-log delivery (cursor-based, redacted, bounded).
+          // Log failures never block status reconciliation.
+          try {
+            await syncRunLogs(run);
+          } catch {
+            // ClearML log read failed; retry on a later pass.
+          }
           updated += 1;
         }
       } catch {
