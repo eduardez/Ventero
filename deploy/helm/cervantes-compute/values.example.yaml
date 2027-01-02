@@ -72,7 +72,7 @@ env:
   DISCORD_INTERACTIONS_ENABLED: "false"
   DISCORD_SUBMISSIONS_ENABLED: "false"
   DISCORD_ALLOWED_CHANNEL_IDS: ""
-  CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8000"
+  CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8008"
   CLEARML_PROJECT: cervantes-compute
   CLEARML_TRUSTED_QUEUE: ""
   GITHUB_API_HOST: "https://api.github.com"
@@ -198,7 +198,7 @@ networkPolicy:
               kubernetes.io/metadata.name: clearml
       ports:
         - protocol: TCP
-          port: 8000
+          port: 8008
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
