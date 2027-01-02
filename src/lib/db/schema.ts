@@ -614,3 +614,65 @@ export const queuePolicyRevisions = pgTable(
   },
   (table) => [index('queue_policy_revisions_queue_idx').on(table.queue_name, table.created_at)],
 );
+
+// Integration operational config — versioned, non-secret JSON per integration
+// (discord | github | clearml). Latest version wins; rows are append-only.
+export const integrationConfig = pgTable(
+  'integration_config',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    integration: text('integration').notNull(),
+    version: integer('version').notNull(),
+    config: jsonb('config').notNull().default({}),
+    status: text('status').notNull().default('NOT_CONFIGURED'),
+    status_detail: text('status_detail'),
+    last_test_at: timestamp('last_test_at', { withTimezone: true }),
+    last_test_ok: boolean('last_test_ok'),
+    updated_by: text('updated_by').notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('integration_config_integration_version_unique').on(table.integration, table.version),
+    index('integration_config_integration_idx').on(table.integration, table.version),
+  ],
+);
+
+// Integration config/status history — who/when/what changed (non-secret).
+export const integrationConfigRevisions = pgTable(
+  'integration_config_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    integration: text('integration').notNull(),
+    version: integer('version').notNull(),
+    change_type: text('change_type').notNull(),
+    changed_by: text('changed_by').notNull(),
+    summary: jsonb('summary').notNull().default({}),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('integration_config_revisions_integration_idx').on(table.integration, table.created_at)],
+);
+
+// Integration secrets — envelope-encrypted (DEK wrapped by VENTERO_MASTER_KEY).
+// Never returned in full to clients; only `masked` (last 4) leaves the server.
+export const integrationSecrets = pgTable(
+  'integration_secrets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    integration: text('integration').notNull(),
+    key: text('key').notNull(),
+    version: integer('version').notNull().default(1),
+    masked: text('masked').notNull(),
+    key_id: text('key_id').notNull(),
+    wrapped_dek: text('wrapped_dek').notNull(),
+    wrapped_dek_iv: text('wrapped_dek_iv').notNull(),
+    wrapped_dek_tag: text('wrapped_dek_tag').notNull(),
+    ciphertext: text('ciphertext').notNull(),
+    ciphertext_iv: text('ciphertext_iv').notNull(),
+    ciphertext_tag: text('ciphertext_tag').notNull(),
+    updated_by: text('updated_by').notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('integration_secrets_integration_key_unique').on(table.integration, table.key)],
+);

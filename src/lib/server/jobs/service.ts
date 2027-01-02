@@ -34,6 +34,7 @@ import { selectWorkerForJob } from '$lib/server/scheduler/policy';
 import type { WorkerRecord } from '$lib/server/workers/capabilities';
 import { assertSimulationAllowed } from '$lib/server/simulation-policy';
 import { newSimulationTaskId, scheduleSimulation } from '$lib/server/simulation';
+import { resolveClearMlConnection, resolveClearMlTargets } from '$lib/server/integrations/runtime';
 
 export type JobRow = typeof jobs.$inferSelect;
 
@@ -276,12 +277,13 @@ export async function preflightDispatch(job: JobRow, queueName?: string): Promis
 
   let client: ClearMLClient;
   try {
-    getClearMLConfig();
-    client = getClearMLClient();
+    const connection = await resolveClearMlConnection();
+    client = getClearMLClient(connection);
   } catch (e) {
     throw error(503, `ClearML dispatch unavailable: ${errorMessage(e)}`);
   }
-  const trustedQueue = queueName?.trim() || process.env.CLEARML_TRUSTED_QUEUE?.trim() || '';
+  const targets = await resolveClearMlTargets();
+  const trustedQueue = queueName?.trim() || targets.trustedQueue || '';
   if (!trustedQueue) {
     throw error(503, 'ClearML dispatch unavailable: no trusted queue configured (CLEARML_TRUSTED_QUEUE)');
   }
@@ -455,7 +457,7 @@ export async function dispatchJob(
       const task = await createTask(
         {
           name: job.display_id,
-          project: process.env.CLEARML_PROJECT ?? 'cervantes-compute',
+          project: (await resolveClearMlTargets()).project,
           comment: `Ventero job ${job.display_id}`,
           ...(options.createTask ?? {}),
           tags,

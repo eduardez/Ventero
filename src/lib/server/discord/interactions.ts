@@ -59,6 +59,8 @@ import type { Principal } from '$lib/server/auth/session';
 import { parsePrReference } from '$lib/server/runs/parse';
 import { cancelRun, lookupRun, submitRun } from '$lib/server/runs/service';
 import { runs } from '$lib/db/schema';
+import { runtimeDiscordConfig } from '$lib/server/integrations/runtime';
+import type { DiscordIntegrationConfig } from '$lib/server/integrations/types';
 
 export const INTERACTION_TYPE = { PING: 1, APPLICATION_COMMAND: 2, MESSAGE_COMPONENT: 3 } as const;
 export const CALLBACK_TYPE = { PONG: 1, CHANNEL_MESSAGE_WITH_SOURCE: 4, DEFERRED_CHANNEL_MESSAGE: 5, UPDATE_MESSAGE: 7 } as const;
@@ -1065,7 +1067,14 @@ function recordMetric(name: string, value = 1): void {
 }
 
 async function resolveBotConfig(fetchImpl?: typeof fetch): Promise<DiscordBotConfig & { fetch?: typeof fetch }> {
-  const config = discordBotConfig();
+  const base = discordBotConfig();
+  let db: DiscordIntegrationConfig | null = null;
+  try {
+    db = await runtimeDiscordConfig();
+  } catch {
+    db = null;
+  }
+  const config = db ? { ...base, allowedChannelIds: db.allowedChannelIds.length ? db.allowedChannelIds : base.allowedChannelIds, submissionsEnabled: base.submissionsEnabled && db.submissionsEnabled } : base;
   return { ...config, fetch: fetchImpl };
 }
 

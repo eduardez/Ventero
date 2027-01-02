@@ -29,6 +29,7 @@ import {
 } from '$lib/server/discord/rest';
 import { GitHubError, getGitHubClient, getGitHubConfig, type GitHubClient, type GitHubConfig } from '$lib/server/github/client';
 import { discordBotConfig } from '$lib/server/discord/config';
+import { runtimeDiscordConfig } from '$lib/server/integrations/runtime';
 import {
   renderParentSummary,
   renderPrComment,
@@ -55,8 +56,15 @@ export interface DeliveryDeps {
   now?: () => number;
 }
 
-function apiConfig(fetchImpl?: typeof fetch) {
-  const cfg = discordBotConfig();
+async function apiConfig(fetchImpl?: typeof fetch) {
+  const base = discordBotConfig();
+  let cfg = base;
+  try {
+    const db = await runtimeDiscordConfig();
+    cfg = { ...base, allowedChannelIds: db.allowedChannelIds.length ? db.allowedChannelIds : base.allowedChannelIds, submissionsEnabled: base.submissionsEnabled && db.submissionsEnabled };
+  } catch {
+    /* env-only fallback */
+  }
   return { cfg, fetchImpl };
 }
 
@@ -284,7 +292,7 @@ async function ensureThread(
   deps: DeliveryDeps,
   delivery: RunDeliveryRow,
 ): Promise<{ threadId: string; parentMessageId: string; created: boolean }> {
-  const { cfg, fetchImpl } = apiConfig(deps.fetchImpl);
+  const { cfg, fetchImpl } = await apiConfig(deps.fetchImpl);
   if (run.thread_id) {
     try {
       await unarchiveThread(cfg.botToken, run.thread_id, fetchImpl);
@@ -325,7 +333,7 @@ async function updateParent(
   deps: DeliveryDeps,
   delivery: RunDeliveryRow,
 ): Promise<string> {
-  const { cfg, fetchImpl } = apiConfig(deps.fetchImpl);
+  const { cfg, fetchImpl } = await apiConfig(deps.fetchImpl);
   const thread = await ensureThread(run, content, deps, delivery);
   if (thread.created) {
     await db
@@ -352,7 +360,7 @@ async function deliverThread(run: RunRowLike, delivery: RunDeliveryRow, deps: De
   const display = await displayFor(run, delivery);
   const content = renderThreadMilestone(display);
   const terminal = delivery.kind === 'terminal' || TERMINAL_STATES.includes(display.state);
-  const { cfg, fetchImpl } = apiConfig(deps.fetchImpl);
+  const { cfg, fetchImpl } = await apiConfig(deps.fetchImpl);
   const existing = await db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
   let current = existing[0] ?? run;
   if (!current.thread_id) {
