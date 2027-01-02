@@ -16,6 +16,7 @@ import { db } from '$lib/server/db';
 import { clearmlSync, jobAttempts, jobs, outbox } from '$lib/db/schema';
 import { getClearMLClient } from '$lib/server/clearml/client';
 import { pushArtifact, pushFinished, pushScalar } from '$lib/server/clearml/ingest';
+import { resolveClearMlConnection } from '$lib/server/integrations/runtime';
 
 export interface DrainResult {
   processed: number;
@@ -34,6 +35,7 @@ async function taskIdForJob(jobId: string, attemptId: string, workerId: string |
   if (existing?.clearml_task_id) return existing.clearml_task_id;
   const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId)).limit(1);
   if (!job) return null;
+  await resolveClearMlConnection();
   const client = getClearMLClient();
   const created = await client.request(
     'tasks.create',

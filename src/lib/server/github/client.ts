@@ -222,6 +222,83 @@ export class GitHubClient {
     }
   }
 
+  /** App JWT identity (GET /app) — connectivity/identity check. */
+  async getApp(cfg: GitHubConfig, fetchImpl?: typeof fetch): Promise<{ id: number; slug?: string; name?: string }> {
+    const { readFile } = await import('node:fs/promises');
+    const pem = await readFile(cfg.privateKeyPem, 'utf8');
+    const jwt = signAppJwt(cfg.appId, pem);
+    const res = await (fetchImpl ?? this.fetchImpl)(`${cfg.apiHost}/app`, {
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    });
+    if (!res.ok) throw new GitHubError(`GitHub app lookup failed (${res.status})`, res.status);
+    const body = (await res.json()) as { id: number; slug?: string; name?: string };
+    return body;
+  }
+
+  /** Installation status for configured installation id. */
+  async getInstallation(
+    cfg: GitHubConfig,
+    fetchImpl?: typeof fetch,
+  ): Promise<{ id: number; account?: { login?: string } }> {
+    const { readFile } = await import('node:fs/promises');
+    const pem = await readFile(cfg.privateKeyPem, 'utf8');
+    const jwt = signAppJwt(cfg.appId, pem);
+    const res = await (fetchImpl ?? this.fetchImpl)(`${cfg.apiHost}/app/installations/${cfg.installationId}`, {
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    });
+    if (!res.ok) throw new GitHubError(`GitHub installation lookup failed (${res.status})`, res.status);
+    return (await res.json()) as { id: number; account?: { login?: string } };
+  }
+
+  /** List all installations for this App (discovery). */
+  async listInstallations(
+    cfg: GitHubConfig,
+    fetchImpl?: typeof fetch,
+  ): Promise<Array<{ id: number; account?: { login?: string } }>> {
+    const { readFile } = await import('node:fs/promises');
+    const pem = await readFile(cfg.privateKeyPem, 'utf8');
+    const jwt = signAppJwt(cfg.appId, pem);
+    const res = await (fetchImpl ?? this.fetchImpl)(`${cfg.apiHost}/app/installations?per_page=100`, {
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    });
+    if (!res.ok) throw new GitHubError(`GitHub installations lookup failed (${res.status})`, res.status);
+    return (await res.json()) as Array<{ id: number; account?: { login?: string } }>;
+  }
+
+  /** Repos authorized for an installation (installation token). */
+  async listInstallationRepositories(
+    cfg: GitHubConfig,
+    installationId: string,
+    fetchImpl?: typeof fetch,
+  ): Promise<Array<{ id: string; full_name: string }>> {
+    const token = await this.installationToken({ ...cfg, installationId });
+    const res = await (fetchImpl ?? this.fetchImpl)(
+      `${cfg.apiHost}/installation/repositories?per_page=100`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      },
+    );
+    if (!res.ok) throw new GitHubError(`GitHub installation repositories failed (${res.status})`, res.status);
+    const body = (await res.json()) as { repositories?: Array<{ id: number | string; full_name: string }> };
+    return (body.repositories ?? []).map((r) => ({ id: String(r.id), full_name: r.full_name }));
+  }
+
   async listComments(cfg: GitHubConfig, repoFullName: string, number: number, fetchImpl?: typeof fetch): Promise<Array<{ id: string; body: string; isBot: boolean }>> {
     const comments: Array<{ id: string; body: string; isBot: boolean }> = [];
     for (let page = 1; ; page++) {

@@ -265,9 +265,25 @@ export class ClearMLClient {
 }
 
 let sharedClient: ClearMLClient | null = null;
+let sharedClientKey = '';
+let resolvedOverride: ClearMLConfig | null = null;
 
-/** Process-wide client (lazily created so env is read on first use). */
-export function getClearMLClient(): ClearMLClient {
-  if (!sharedClient) sharedClient = new ClearMLClient();
+/**
+ * Process-wide client, rebuilt when connection config changes so an
+ * Integrations edit hot-reloads without restart. `override` (DB config +
+ * encrypted secrets) is preferred over env; the runtime resolver refreshes it.
+ */
+export function getClearMLClient(override?: ClearMLConfig): ClearMLClient {
+  const cfg = override ?? resolvedOverride ?? getClearMLConfig();
+  const key = `${cfg.baseUrl}|${cfg.accessKey.length}|${cfg.secretKey.length}`;
+  if (!sharedClient || sharedClientKey !== key) {
+    sharedClient = new ClearMLClient({ config: cfg });
+    sharedClientKey = key;
+  }
   return sharedClient;
+}
+
+/** Refresh the DB-backed connection override (called by runtime resolver). */
+export function setResolvedClearMlConfig(cfg: ClearMLConfig | null): void {
+  resolvedOverride = cfg;
 }

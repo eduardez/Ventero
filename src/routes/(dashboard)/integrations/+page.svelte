@@ -1,6 +1,8 @@
 <!-- File: src/routes/(dashboard)/integrations/+page.svelte
- * Purpose: External integration status and non-destructive connection tests (ClearML only; others disabled).
- * Backlinks: /api/v1/integrations, /api/v1/integrations/test-connection
+ * Purpose: Integrations dashboard — Discord / GitHub / ClearML tabs with
+ *          versioned config, masked secrets, Test connection, discovery,
+ *          rollback and persistent per-integration status banners.
+ * Backlinks: /api/v1/integrations/**, src/lib/server/integrations/service.ts
  -->
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -10,47 +12,119 @@
   import Badge from '$lib/components/ui/badge.svelte';
   import Button from '$lib/components/ui/button.svelte';
   import Empty from '$lib/components/ui/empty.svelte';
-  import { toast } from '$lib/components/ui/toast.svelte';
+
+  type IntegrationView = {
+    id: string;
+    name: string;
+    status: string;
+    status_detail: string | null;
+    version: number;
+    last_test_at: string | null;
+    last_test_ok: boolean | null;
+    config: Record<string, any>;
+    secrets: Array<{ key: string; masked: string; version: number; updated_at: string }>;
+    env: Record<string, any>;
+  };
+  type Revision = {
+    id: string;
+    version: number;
+    change_type: string;
+    changed_by: string;
+    summary: Record<string, any>;
+    created_at: string;
+  };
 
   const queryClient = useQueryClient();
   const integrationsQuery = createQuery(() => ({
     queryKey: ['integrations'],
-    queryFn: () => api('/api/v1/integrations'),
+    queryFn: () => api<{ integrations: IntegrationView[] }>('/api/v1/integrations'),
     retry: false,
   }));
-  const integrations = $derived(asArray<Record<string, any>>(integrationsQuery.data, 'integrations', 'items'));
+  const integrations = $derived(asArray<IntegrationView>(integrationsQuery.data, 'integrations'));
+  let activeTab = $state<string>('discord');
+  const active = $derived(integrations.find((i) => i.id === activeTab) ?? null);
+
+  const revisionsQuery = createQuery(() => ({
+    queryKey: ['integrations', activeTab, 'revisions'],
+    queryFn: () => api<{ integration: IntegrationView; revisions: Revision[] }>(`/api/v1/integrations/${activeTab}/config`),
+    retry: false,
+  }));
+  const revisions = $derived(revisionsQuery.data?.revisions ?? []);
+
+  let drafts = $state<Record<string, string>>({});
+  let secretInputs = $state<Record<string, string>>({});
+  let discoverResult = $state<Record<string, any> | null>(null);
+  let lastTest = $state<Record<string, any> | null>(null);
+
+  const currentDraft = $derived(active ? (drafts[active.id] ?? JSON.stringify(active.config, null, 2)) : '');
+
+  function statusTone(status: string): 'success' | 'danger' | 'muted' | 'warning' {
+    if (status === 'CONNECTED') return 'success';
+    if (status === 'DEGRADED') return 'warning';
+    if (status === 'DISCONNECTED') return 'danger';
+    return 'muted';
+  }
+
+  const saveMutation = createMutation(() => ({
+    mutationFn: ({ integration, config }: { integration: string; config: unknown }) =>
+      api(`/api/v1/integrations/${integration}/config`, { method: 'PUT', body: JSON.stringify({ config }) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['integrations'] }),
+  }));
 
   const testMutation = createMutation(() => ({
-    mutationFn: (name: string) => api<Record<string, any>>('/api/v1/integrations/test-connection', {
-      method: 'POST',
-      body: JSON.stringify({ integration: name }),
-    }),
-    onSuccess: (data, name) => {
-      lastResult = { name, result: data };
-      toast(data?.ok ? 'Connection test succeeded' : 'Connection test failed', data?.ok ? 'success' : 'error');
+    mutationFn: (integration: string) =>
+      api<Record<string, any>>(`/api/v1/integrations/${integration}/test-connection`, { method: 'POST', body: '{}' }),
+    onSuccess: (data) => {
+      lastTest = data;
       queryClient.invalidateQueries({ queryKey: ['integrations'] });
     },
-    onError: (err, name) => {
-      lastResult = { name, result: { ok: false, status: 'error', error: String(err) } };
-      toast(`Test failed: ${String(err)}`, 'error');
-    },
+    onError: (e) => { lastTest = { ok: false, detail: String(e) }; },
   }));
-  let lastResult = $state<{ name: string; result: Record<string, any> } | null>(null);
-  function providerName(integration: Record<string, any>): string {
-    return String(integration.provider ?? integration.id ?? integration.name ?? 'integration');
+
+  const rollbackMutation = createMutation(() => ({
+    mutationFn: ({ integration, version }: { integration: string; version: number }) =>
+      api(`/api/v1/integrations/${integration}/rollback`, { method: 'POST', body: JSON.stringify({ version }) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['integrations'] }),
+  }));
+
+  const secretMutation = createMutation(() => ({
+    mutationFn: ({ integration, key, value }: { integration: string; key: string; value: string }) =>
+      api(`/api/v1/integrations/${integration}/secrets`, { method: 'PUT', body: JSON.stringify({ key, value }) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['integrations'] }),
+  }));
+
+  const discoverMutation = createMutation(() => ({
+    mutationFn: (integration: string) =>
+      api<Record<string, any>>(`/api/v1/integrations/${integration}/discover`),
+    onSuccess: (data) => { discoverResult = data; },
+    onError: (e) => { discoverResult = { error: String(e) }; },
+  }));
+
+  function saveConfig() {
+    if (!active) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(currentDraft);
+    } catch {
+      saveMutation.mutate({ integration: active.id, config: null });
+      alert('Config must be valid JSON');
+      return;
+    }
+    saveMutation.mutate({ integration: active.id, config: parsed });
   }
-  function canTest(integration: Record<string, any>): boolean {
-    return providerName(integration) === 'clearml' && integration.status === 'configured';
-  }
-  function runTest(name: string) {
-    testMutation.mutate(name);
+  function saveSecret(key: string) {
+    if (!active) return;
+    const value = secretInputs[key]?.trim();
+    if (!value) return;
+    secretMutation.mutate({ integration: active.id, key, value });
+    secretInputs = { ...secretInputs, [key]: '' };
   }
 </script>
 
 <PageHeader title="Integrations">
   {#snippet meta()}
-    <span>Configured providers and non-destructive connection checks.</span>
-    <span>{integrations.length} providers</span>
+    <span>Operational config (versioned, audited) and credentials. Boot env stays minimal.</span>
+    <span>{integrations.length} integrations</span>
   {/snippet}
 </PageHeader>
 
@@ -58,49 +132,137 @@
   <div class="banner banner--danger" role="alert">Failed to load integrations: {String(integrationsQuery.error)}</div>
 {/if}
 
+<div class="mb-4 flex flex-wrap gap-2">
+  {#each integrations as integration (integration.id)}
+    <button
+      class="rounded-md border px-3 py-1.5 text-xs font-medium {activeTab === integration.id ? 'border-foreground/40 bg-foreground/10' : 'border-foreground/10 text-muted-foreground'}"
+      onclick={() => { activeTab = integration.id; discoverResult = null; lastTest = null; }}
+    >
+      {integration.name}
+    </button>
+  {/each}
+</div>
+
+{#each integrations.filter((i) => i.status !== 'CONNECTED' && i.status !== 'NOT_CONFIGURED') as integration (integration.id)}
+  <div class="banner banner--warning mb-2" role="status">
+    {integration.name} is {integration.status}{#if integration.status_detail}: {integration.status_detail}{/if}.
+    <button class="underline" onclick={() => (activeTab = integration.id)}>Open {integration.name} tab</button>
+  </div>
+{/each}
+
 {#if integrationsQuery.isPending}
-  <div class="grid gap-4 sm:grid-cols-2"><div class="surface-card h-36 animate-pulse"></div><div class="surface-card h-36 animate-pulse"></div></div>
-{:else if integrations.length === 0}
+  <div class="surface-card h-40 animate-pulse"></div>
+{:else if !active}
   <div class="surface-card">
-    <Empty title="No integrations reported" description="The integrations endpoint returned no entries." icon="integrations" />
+    <Empty title="No integrations" description="Integrations endpoint returned no entries." icon="integrations" />
   </div>
 {:else}
-  <div class="grid gap-4 sm:grid-cols-2">
-    {#each integrations as integration (integration.id ?? integration.provider ?? integration.name)}
-      <Card class="p-5">
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <h2 class="font-display text-sm font-semibold">{String(integration.name ?? integration.id ?? integration.provider ?? 'integration')}</h2>
-            {#if integration.description}<p class="mt-1 text-xs text-muted-foreground">{integration.description}</p>{/if}
-          </div>
-          <Badge tone={integration.status === 'ok' || integration.status === 'connected' || integration.healthy ? 'success' : integration.status === 'error' ? 'danger' : 'muted'} dot>
-            {integration.status ?? integration.state ?? 'unknown'}
-          </Badge>
+  <div class="grid gap-4">
+    <Card class="p-5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="font-display text-sm font-semibold">{active.name}</h2>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Status <strong>{active.status}</strong> · config v{active.version}
+            {#if active.last_test_at} · last tested {active.last_test_at}{/if}
+          </p>
+          {#if active.status_detail}<p class="mt-1 text-xs text-muted-foreground">{active.status_detail}</p>{/if}
         </div>
-        <dl class="mt-3 space-y-1 text-xs text-muted-foreground">
-          {#if integration.host}<div class="flex justify-between gap-3"><dt>Host</dt><dd class="truncate font-mono">{integration.host}</dd></div>{/if}
-          {#if integration.last_checked_at}<div class="flex justify-between gap-3"><dt>Last checked</dt><dd>{integration.last_checked_at}</dd></div>{/if}
-        </dl>
-        <div class="mt-4 flex items-center justify-between gap-2">
-          {#if canTest(integration)}
-            <Button variant="outline" size="sm" disabled={testMutation.isPending} onclick={() => runTest(providerName(integration))}>
-              {testMutation.isPending && testMutation.variables === providerName(integration) ? 'Testing…' : 'Test connection'}
-            </Button>
-          {:else}
-            <Button variant="outline" size="sm" disabled>Test connection</Button>
-          {/if}
-          <span class="text-[11px] text-muted-foreground">
-            {integration.status !== 'configured' ? 'not configured' : canTest(integration) ? 'live auth check (ClearML)' : 'live test not implemented'}
-          </span>
+        <div class="flex items-center gap-2">
+          <Badge tone={statusTone(active.status)} dot>{active.status}</Badge>
+          <Button variant="outline" size="sm" disabled={testMutation.isPending} onclick={() => testMutation.mutate(active.id)}>
+            {testMutation.isPending ? 'Testing…' : 'Test connection'}
+          </Button>
         </div>
-      </Card>
-    {/each}
-  </div>
-{/if}
+      </div>
 
-{#if lastResult}
-  <section>
-    <h2 class="mb-2 font-display text-sm font-semibold">Last test result — {lastResult.name}</h2>
-    <pre class="max-h-64 overflow-auto rounded-[0.625rem] border border-foreground/10 bg-foreground/[0.06] p-3 font-mono text-xs">{JSON.stringify(lastResult.result, null, 2)}</pre>
-  </section>
+      {#if lastTest}
+        <pre class="mt-3 max-h-48 overflow-auto rounded-md border border-foreground/10 bg-foreground/[0.06] p-2 font-mono text-[11px]">{JSON.stringify(lastTest, null, 2)}</pre>
+      {/if}
+
+      <div class="mt-4 rounded-md border border-foreground/10 p-3 text-xs">
+        <div class="mb-1 font-semibold">Env-provided basics (read-only)</div>
+        <pre class="max-h-40 overflow-auto font-mono text-[11px] text-muted-foreground">{JSON.stringify(active.env, null, 2)}</pre>
+      </div>
+
+      <div class="mt-4">
+        <label class="mb-1 block text-xs font-semibold" for="config-json">Config JSON (non-secret)</label>
+        <textarea
+          id="config-json"
+          class="min-h-56 w-full rounded-md border border-foreground/15 bg-background p-2 font-mono text-xs"
+          value={currentDraft}
+          oninput={(e) => (drafts = { ...drafts, [active.id]: e.currentTarget.value })}
+        ></textarea>
+        <div class="mt-2 flex gap-2">
+          <Button variant="outline" size="sm" disabled={saveMutation.isPending} onclick={saveConfig}>
+            {saveMutation.isPending ? 'Saving…' : 'Save new revision'}
+          </Button>
+          <Button variant="outline" size="sm" disabled={discoverMutation.isPending} onclick={() => discoverMutation.mutate(active.id)}>
+            {discoverMutation.isPending ? 'Discovering…' : 'Discover'}
+          </Button>
+        </div>
+        {#if saveMutation.isError}<p class="mt-1 text-xs text-danger">{String(saveMutation.error)}</p>{/if}
+      </div>
+
+      {#if discoverResult}
+        <pre class="mt-3 max-h-64 overflow-auto rounded-md border border-foreground/10 bg-foreground/[0.06] p-2 font-mono text-[11px]">{JSON.stringify(discoverResult, null, 2)}</pre>
+      {/if}
+    </Card>
+
+    <Card class="p-5">
+      <h3 class="font-display text-sm font-semibold">Secrets (masked, encrypted at rest)</h3>
+      {#if active.secrets.length === 0}
+        <p class="mt-1 text-xs text-muted-foreground">No secrets stored.</p>
+      {:else}
+        <ul class="mt-2 space-y-1 text-xs">
+          {#each active.secrets as secret (secret.key)}
+            <li class="flex justify-between gap-2">
+              <span class="font-mono">{secret.key}</span>
+              <span class="font-mono text-muted-foreground">{secret.masked} (v{secret.version})</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if active.id === 'clearml'}
+        <div class="mt-3 grid gap-2 sm:grid-cols-2">
+          {#each ['accessKey', 'secretKey'] as key (key)}
+            <div class="flex gap-2">
+              <input
+                class="min-w-0 flex-1 rounded-md border border-foreground/15 bg-background px-2 py-1 text-xs"
+                type="password"
+                placeholder={key}
+                value={secretInputs[key] ?? ''}
+                oninput={(e) => (secretInputs = { ...secretInputs, [key]: e.currentTarget.value })}
+              />
+              <Button variant="outline" size="sm" onclick={() => saveSecret(key)}>Save {key}</Button>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <p class="mt-2 text-xs text-muted-foreground">Credentials for this integration stay in env.</p>
+      {/if}
+    </Card>
+
+    <Card class="p-5">
+      <h3 class="font-display text-sm font-semibold">Revision history</h3>
+      {#if revisions.length === 0}
+        <p class="mt-1 text-xs text-muted-foreground">No revisions yet.</p>
+      {:else}
+        <ul class="mt-2 space-y-2 text-xs">
+          {#each [...revisions].reverse() as rev (rev.id)}
+            <li class="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/5 pb-1">
+              <span>
+                v{rev.version} · {rev.change_type} · by {rev.changed_by} · {rev.created_at}
+              </span>
+              {#if rev.version < active.version}
+                <Button variant="outline" size="sm" onclick={() => rollbackMutation.mutate({ integration: active.id, version: rev.version })}>
+                  Roll back to v{rev.version}
+                </Button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </Card>
+  </div>
 {/if}

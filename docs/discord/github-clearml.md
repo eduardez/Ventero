@@ -119,3 +119,29 @@ cola. Ni un inventario ni una tarea en cola prueban uso de GPU.
   (entrega degradada visible).
 - Rollback: desactivar `VENTERO_RUNS_DISPATCH_ENABLED` y el kill switch
   `discord.submissions`; los runs abiertos se reconcilian sin nuevos despachos.
+
+## Integraciones: configuración operativa en PostgreSQL
+
+- WebUI `Integrations` (admin, `config:read`/`config:write`) gestiona la
+  configuración no secreta de Discord/GitHub/ClearML en `integration_config`
+  (versionada por `version`, historial en `integration_config_revisions`,
+  rollback = nueva versión que restaura una anterior). El entorno de arranque
+  queda mínimo: PG, secretos de sesión/cifrado, OAuth/bot básico de Discord,
+  seguridad y allowlist de admin.
+- Secretos (ClearML `accessKey`/`secretKey`) en `integration_secrets`,
+  envelope AES-256-GCM: DEK aleatoria envuelta con `VENTERO_MASTER_KEY`
+  (32 bytes base64, solo env, nunca en PG ni en respuestas API). La API solo
+  devuelve valores enmascarados (`••••1234`). Rotación:
+  `VENTERO_MASTER_KEY_PREVIOUS` + `rotateMasterKey()` (re-envuelve DEKs).
+- Migración idempotente al primer acceso: `runs.projects`, `runs.profiles`,
+  `discord.projects`, `discord.submissions` (desde `config_revisions`) y
+  `CLEARML_PROJECT`/`CLEARML_TRUSTED_QUEUE` (env) se importan una vez si la
+  integración aún no tiene fila. Sin secretos ni eco de credenciales en logs.
+- SSRF: toda URL configurable (p.ej. `baseUrl` de ClearML) exige http/https,
+  sin credenciales embebidas, y todos los IPs resueltos deben ser públicos;
+  se valida al guardar y en cada petición/redirect (`fetchGuarded`). Rangos
+  privados/loopback/link-local solo se permiten con `APP_ENV=development` o
+  `VENTERO_ALLOW_PRIVATE_INTEGRATION_HOSTS=true` (laboratorio/ADAM).
+- Fallo cerrado por operación: una integración sin configurar no rompe el
+  dashboard ni otras operaciones; solo la operación dependiente devuelve error
+  claro con estado persistente en la pestaña Integrations.

@@ -48,6 +48,7 @@ import { recordAudit } from '$lib/server/audit/record';
 import { discordBotConfig, resolveEntitlements } from '$lib/server/discord/config';
 import { fetchGuildMember } from '$lib/server/discord/rest';
 import type { JobState, Role } from '$lib/schemas/domain';
+import { resolveClearMlConnection, resolveClearMlTargets, runtimeDiscordConfig } from '$lib/server/integrations/runtime';
 
 /**
  * Hold a run whose ClearML dispatch outcome is unknown: keep the active_key,
@@ -229,6 +230,11 @@ async function authorizeActor(
   if (!roleAllowed(binding, actor)) return { denied: 'Your Discord role is not authorized for this project channel.' };
   try {
     const cfg = discordBotConfig();
+    try {
+      await runtimeDiscordConfig();
+    } catch {
+      /* env-only fallback */
+    }
     const member = await fetchGuildMember(cfg.botToken, actor.guildId, actor.userId, fetchImpl);
     const entitlements = resolveEntitlements(member.roles, roleMap());
     if (!entitlements.roles.some((r) => binding.allowedRoles.includes(r))) {
@@ -1024,7 +1030,7 @@ export async function cancelRun(params: {
         if (simulationEnabled() && run.execution_mode === 'simulation') scheduleSimulation(job.id);
         if (run.execution_mode === 'clearml' && run.task_id && process.env.VENTERO_RUNS_DISPATCH_ENABLED === 'true') {
           try {
-            getClearMLConfig();
+            await resolveClearMlConnection();
             await stopTask(run.task_id, getClearMLClient());
           } catch (e) {
             await recordRunEvent(run.id, 'run.cancel_stop_failed', {
@@ -1160,11 +1166,11 @@ export async function reconcileAmbiguousDispatchIntents(): Promise<{ bound: numb
   for (const intent of intents) {
     let task: { id: string; status: string; queue?: string | null; tags?: string[] } | null = null;
     try {
-      getClearMLConfig();
+      await resolveClearMlConnection();
       const client = getClearMLClient();
       const found = await listTasks(
         {
-          project: process.env.CLEARML_PROJECT ?? 'cervantes-compute',
+          project: (await resolveClearMlTargets()).project,
           tags: [`ventero_marker:${intent.attempt_marker}`],
           limit: 10,
         },
@@ -1316,7 +1322,7 @@ export async function reconcileRuns(): Promise<{ checked: number; updated: numbe
       !['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT', 'INTERRUPTED', 'REJECTED'].includes(job.state)
     ) {
       try {
-        getClearMLConfig();
+        await resolveClearMlConnection();
         await stopTask(run.task_id, getClearMLClient());
       } catch {
         // Remote stop failed; retry on a later reconciliation pass.
@@ -1365,7 +1371,7 @@ export async function reconcileRuns(): Promise<{ checked: number; updated: numbe
       }
     } else if (run.execution_mode === 'clearml' && run.task_id) {
       try {
-        getClearMLConfig();
+        await resolveClearMlConnection();
         const task = await getTask(run.task_id, getClearMLClient());
         if (task) {
           if (task.status === 'in_progress' || task.status === 'running') {

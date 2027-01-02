@@ -37,6 +37,7 @@ import { reconcileSimulations } from "$lib/server/simulation";
 import { runLoopOnce } from "$lib/server/runs/worker";
 import { transitionJob, type JobRow } from "$lib/server/jobs/service";
 import type { JobState } from "$lib/schemas/domain";
+import { resolveClearMlConnection } from '$lib/server/integrations/runtime';
 
 const globalStore = globalThis as unknown as {
   __venteroSchedulerRuntimeStarted?: boolean;
@@ -161,7 +162,7 @@ export async function reconcileClearMlTasks(
   now = new Date(),
 ): Promise<{ checked: number; updated: number; errors: number }> {
   try {
-    getClearMLConfig();
+    await resolveClearMlConnection();
   } catch {
     return { checked: 0, updated: 0, errors: 0 };
   }
@@ -412,7 +413,7 @@ export async function reconcileOnce(now = new Date()): Promise<{
 async function workerDiscovery(): Promise<void> {
   // Only contacts ClearML when fully configured; never in tests/simulation.
   try {
-    getClearMLConfig();
+    await resolveClearMlConnection();
   } catch {
     return;
   }
