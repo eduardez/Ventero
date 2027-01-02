@@ -31,7 +31,7 @@ export const GET: RequestHandler = async (event) => {
 
   const nodes = rows.map((w) => {
     const workerCreds = credByWorker.get(w.id) ?? [];
-    const active = workerCreds.find((c) => !c.revoked_at && c.expires_at > new Date()) ?? null;
+    const active = workerCreds.find((c) => c.key_fingerprint && !c.revoked_at && !c.superseded_at) ?? null;
     const state = w.state as WorkerState;
     return {
       id: w.id,
@@ -48,15 +48,15 @@ export const GET: RequestHandler = async (event) => {
       schedulable: state === 'AVAILABLE',
       certificate: active
         ? {
-            fingerprint: active.cert_fingerprint,
-            expires_at: active.expires_at.toISOString(),
+            fingerprint: active.key_fingerprint ?? active.cert_fingerprint,
+            expires_at: (active.expires_at ?? active.created_at).toISOString(),
             revoked_at: null,
             status: 'valid',
           }
         : workerCreds.length > 0
           ? {
-              fingerprint: workerCreds[0].cert_fingerprint,
-              expires_at: workerCreds[0].expires_at.toISOString(),
+              fingerprint: workerCreds[0].key_fingerprint ?? workerCreds[0].cert_fingerprint,
+              expires_at: (workerCreds[0].expires_at ?? workerCreds[0].created_at).toISOString(),
               revoked_at: workerCreds[0].revoked_at ? workerCreds[0].revoked_at.toISOString() : null,
               status: workerCreds[0].revoked_at ? 'revoked' : 'expired',
             }

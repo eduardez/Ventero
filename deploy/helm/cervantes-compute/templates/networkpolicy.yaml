@@ -1,12 +1,14 @@
 # File: deploy/helm/cervantes-compute/templates/networkpolicy.yaml
-# Purpose: Restrict ingress to ingress-nginx and egress to DNS, PostgreSQL, ClearML.
+# Purpose: Restrict ingress to Cloudflare Tunnel connector, ingress-nginx and
+#          monitoring; egress to DNS, PostgreSQL, ClearML, and HTTPS (GitHub/Discord).
 # Backlinks: values.yaml (networkPolicy), templates/deployment.yaml
-# Last: 2025-12-30
+# Last: 2027-01-02
 {{- if .Values.networkPolicy.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ include "cervantes-compute.fullname" . }}
+  namespace: {{ include "cervantes-compute.namespace" . }}
   labels:
     {{- include "cervantes-compute.labels" . | nindent 4 }}
 spec:

@@ -50,6 +50,20 @@
       "when": 1798802384617,
       "tag": "0006_purple_pete_wisdom",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798853614806,
+      "tag": "0007_node_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798853811691,
+      "tag": "0008_node_identity_reconcile",
+      "breakpoints": true
     }
   ]
 }

@@ -1,23 +1,21 @@
 # File: deploy/helm/cervantes-compute/templates/nodes-ingress.yaml
 # Purpose: Dedicated Ingress for the Maritornes node host (nodes.<domain>),
-#          routed to the same app Service. mTLS is terminated at Cloudflare
-#          with the internal node CA; Ventero re-validates certificate
-#          fingerprint + revocation on every request (defense in depth).
+#          routed to the app Service on node enroll/auth paths. Node requests
+#          are authenticated by RFC 9421 HTTP Message Signatures over HTTPS; no
+#          origin nginx mTLS is required. In production the same host is served
+#          through the Cloudflare Tunnel (cervantes-ingress); this Ingress is
+#          kept for clusters that front the Service with an ingress controller.
 #          Delivered as a manifest for review — do NOT apply without approval.
-# Backlinks: docs/runbooks/node-mtls.md, src/lib/server/nodes/auth.ts
-# Last: 2025-12-31
+# Backlinks: src/lib/server/nodes/auth.ts, src/routes/api/v1/enroll, src/routes/api/v1/node
+# Last: 2027-01-02
 {{- if .Values.nodes.host }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ include "cervantes-compute.fullname" . }}-nodes
+  namespace: {{ include "cervantes-compute.namespace" . }}
   labels:
     {{- include "cervantes-compute.labels" . | nindent 4 }}
-  annotations:
-    # Cloudflare WAF rule (configured in dashboard): require verified client
-    # certificate on this host: cf.tls_client_auth.cert_verified eq true.
-    # Keep a server-side allowlist in Ventero regardless (fingerprint + revoke).
-    nginx.ingress.kubernetes.io/ssl-passthrough: "false"
 spec:
   {{- if .Values.nodes.ingressClassName }}
   ingressClassName: {{ .Values.nodes.ingressClassName }}
@@ -25,7 +23,7 @@ spec:
   tls:
     - hosts:
         - {{ .Values.nodes.host }}
-      secretName: {{ .Values.nodes.tlsSecretName | default (printf "%s-tls" (include "cervantes-compute.fullname" .)) }}
+      secretName: {{ include "cervantes-compute.nodesTlsSecret" . }}
   rules:
     - host: {{ .Values.nodes.host }}
       http:
@@ -38,13 +36,6 @@ spec:
                 port:
                   number: {{ .Values.service.port }}
           - path: /api/v1/node
-            pathType: Prefix
-            backend:
-              service:
-                name: {{ include "cervantes-compute.fullname" . }}
-                port:
-                  number: {{ .Values.service.port }}
-          - path: /api/v1/attempts
             pathType: Prefix
             backend:
               service:
