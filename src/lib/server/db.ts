@@ -20,6 +20,13 @@ const pool = new Pool({
   connectionTimeoutMillis: 2000,
 });
 
+// An idle client killed by a PG restart/admin command emits 'error' on the
+// pool; without a handler the process dies (unhandled 'error' event). Logged
+// and dropped: in-flight queries still reject through their callers, which is
+// the fail-closed behavior each route already implements.
+pool.on('error', (err) => {
+  console.error(`[db] idle client error: ${err.message}`);
+});
 // Drizzle instance with schema
 export const db: DbClient = drizzle(pool, { schema });
 
