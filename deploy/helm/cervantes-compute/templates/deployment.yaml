@@ -1,11 +1,12 @@
 # File: deploy/helm/cervantes-compute/templates/deployment.yaml
 # Purpose: Stateless Ventero app deployment with hardened pod security.
 # Backlinks: templates/configmap.yaml, templates/service.yaml, templates/secret.yaml
-# Last: 2025-12-30
+# Last: 2027-01-02
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "cervantes-compute.fullname" . }}
+  namespace: {{ include "cervantes-compute.namespace" . }}
   labels:
     {{- include "cervantes-compute.labels" . | nindent 4 }}
 spec:
@@ -25,7 +26,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        {{- toYaml .Values.securityContext | nindent 8 }}
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: app
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -38,44 +39,94 @@ spec:
             - configMapRef:
                 name: {{ include "cervantes-compute.fullname" . }}-config
           env:
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.postgres.existingSecret }}
-                  key: {{ .Values.postgres.passwordKey }}
-            - name: DATABASE_URL
-              value: "postgresql://{{ .Values.postgres.username }}:$(POSTGRES_PASSWORD)@{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/{{ .Values.postgres.database }}"
+            {{- include "cervantes-compute.databaseEnv" . | nindent 12 }}
             - name: SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
-                  key: {{ .Values.secrets.secretKey }}
+                  key: {{ .Values.secrets.keys.secretKey }}
+            - name: VENTERO_MFA_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.venteroMfaSecret }}
+                  optional: true
+            - name: ARTIFACT_UPLOAD_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.artifactUploadSecret }}
+                  optional: true
             - name: DISCORD_CLIENT_ID
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
-                  key: {{ .Values.secrets.discordClientId }}
+                  key: {{ .Values.secrets.keys.discordClientId }}
             - name: DISCORD_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
-                  key: {{ .Values.secrets.discordClientSecret }}
+                  key: {{ .Values.secrets.keys.discordClientSecret }}
             - name: DISCORD_GUILD_ID
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
-                  key: {{ .Values.secrets.discordGuildId }}
+                  key: {{ .Values.secrets.keys.discordGuildId }}
+            - name: DISCORD_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.discordPublicKey }}
+                  optional: true
+            - name: DISCORD_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.discordBotToken }}
+                  optional: true
+            - name: DISCORD_ROLE_ADMIN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.discordRoleAdmin }}
+                  optional: true
+            - name: DISCORD_ROLE_REVIEWER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.discordRoleReviewer }}
+                  optional: true
+            - name: DISCORD_ROLE_RESEARCHER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.discordRoleResearcher }}
+                  optional: true
             - name: CLEARML_API_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
-                  key: {{ .Values.secrets.clearmlApiAccessKey }}
+                  key: {{ .Values.secrets.keys.clearmlApiAccessKey }}
             - name: CLEARML_API_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
-                  key: {{ .Values.secrets.clearmlApiSecretKey }}
-            # Internal node CA (PR04) — secret supplied out of band, never in git.
+                  key: {{ .Values.secrets.keys.clearmlApiSecretKey }}
+            - name: GITHUB_APP_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.githubAppId }}
+                  optional: true
+            - name: GITHUB_APP_INSTALLATION_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.githubAppInstallationId }}
+                  optional: true
+            - name: GITHUB_APP_PRIVATE_KEY_PATH
+              value: {{ .Values.githubApp.envTarget | quote }}
+            # Internal node CA — secret supplied out of band, never in git.
             - name: MARITORNES_CA_KEY
               valueFrom:
                 secretKeyRef:
@@ -103,13 +154,25 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: artifacts
+              mountPath: {{ .Values.env.ARTIFACT_DIR | quote }}
+            - name: github-app
+              mountPath: {{ .Values.githubApp.mountPath | quote }}
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: artifacts
+          persistentVolumeClaim:
+            claimName: {{ include "cervantes-compute.artifactsClaim" . }}
+        - name: github-app
+          secret:
+            secretName: {{ .Values.githubApp.existingSecret }}
+            optional: true
+            items:
+              - key: {{ .Values.githubApp.key }}
+                path: {{ .Values.githubApp.fileName }}

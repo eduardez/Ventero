@@ -1,0 +1,21 @@
+# File: deploy/helm/cervantes-compute/templates/namespace.yaml
+# Purpose: Dedicated namespace for Ventero (ventero), created before the
+#          migration hook (weight -10 < -5). Disable namespace.create when the
+#          namespace is provisioned out of band.
+# Backlinks: _helpers.tpl (cervantes-compute.namespace), values.yaml
+# Last: 2027-01-02
+{{- if .Values.namespace.create }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "cervantes-compute.namespace" . }}
+  labels:
+    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+{{- end }}

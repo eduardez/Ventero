@@ -1,12 +1,16 @@
 # File: deploy/helm/cervantes-compute/templates/servicemonitor.yaml
-# Purpose: Optional Prometheus Operator ServiceMonitor for app metrics.
+# Purpose: Optional Prometheus Operator ServiceMonitor. Disabled by default:
+#          no Prometheus /metrics route exists. If enabled, probes the
+#          readiness endpoint (/api/v1/health/ready, JSON) and should be
+#          scraped only with an appropriate parsing pipeline.
 # Backlinks: templates/service.yaml, values.yaml
-# Last: 2025-12-30
+# Last: 2027-01-02
 {{- if .Values.serviceMonitor.enabled }}
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: {{ include "cervantes-compute.fullname" . }}
+  namespace: {{ include "cervantes-compute.namespace" . }}
   labels:
     {{- include "cervantes-compute.labels" . | nindent 4 }}
     {{- with .Values.serviceMonitor.labels }}

@@ -1,9 +1,15 @@
 # File: deploy/helm/cervantes-compute/values.yaml
-# Purpose: Default values for cervantes-compute chart (preparation only; do not apply).
-# Backlinks: templates/deployment.yaml, templates/secret.yaml, templates/configmap.yaml
-# Last: 2025-12-30
+# Purpose: Default values for cervantes-compute chart (offline preparation; no real secrets).
+# Backlinks: values.example.yaml, templates/*
+# Last: 2027-01-02
 
 replicaCount: 1
+
+namespace:
+  # Chart templates target this namespace (all resources). Defaults to ventero.
+  name: ventero
+  # Create the Namespace object with Pod Security restricted labels.
+  create: true
 
 image:
   repository: ghcr.io/eduardez/cervantes-compute
@@ -21,9 +27,11 @@ service:
   targetPort: 3000
 
 serviceMonitor:
+  # Disabled by default: the app exposes no Prometheus /metrics route.
+  # Path points at the readiness endpoint (JSON) if explicitly enabled.
   enabled: false
   interval: 30s
-  path: /metrics
+  path: /api/v1/health/ready
   labels: {}
 
 postgres:
@@ -34,27 +42,76 @@ postgres:
   existingSecret: cervantes-compute-db
   passwordKey: password
 
+migrations:
+  # Helm hook Job (pre-install, pre-upgrade) runs `node scripts/migrate.mjs`.
+  enabled: true
+  hookWeight: -5
+  backoffLimit: 3
+
+artifacts:
+  # Persistent volume for ARTIFACT_DIR (attempt uploads). Writable while the
+  # container root filesystem stays read-only.
+  existingClaim: ""
+  create: true
+  storageClassName: ""
+  sizeGiB: 10
+
 env:
   APP_ENV: production
+  NODE_ENV: production
   PORT: "3000"
   HOST: "0.0.0.0"
-  DISCORD_OAUTH_REDIRECT_URI: "https://compute.cervanteslabs.org/api/v1/auth/callback"
-  CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8000"
+  VENTERO_EXECUTION_MODE: clearml
   # Simulation is development-only; production refuses SIMULATION_MODE=true.
   SIMULATION_MODE: "false"
+  SIMULATION_STEP_MS: "500"
   VENTERO_DISABLE_SCHEDULER: "0"
+  VENTERO_RUNS_DISPATCH_ENABLED: "false"
+  DISCORD_OAUTH_REDIRECT_URI: "https://ventero.cervanteslabs.org/api/v1/auth/callback"
+  # Safe production defaults: signed interactions and submissions stay off.
+  DISCORD_INTERACTIONS_ENABLED: "false"
+  DISCORD_SUBMISSIONS_ENABLED: "false"
+  DISCORD_ALLOWED_CHANNEL_IDS: ""
+  CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8000"
+  CLEARML_PROJECT: cervantes-compute
+  CLEARML_TRUSTED_QUEUE: ""
+  GITHUB_API_HOST: "https://api.github.com"
+  ARTIFACT_DIR: "/var/lib/ventero/artifacts"
 
 secrets:
   existingSecret: cervantes-compute-secrets
-  # Keep false in Git; provide values via secure CI/secret manager at install time.
+  # If true, deploy the Secret template from secrets.values (required keys below).
   create: false
+  # Map of env var name -> value. Placeholders only; never commit real secrets.
   values: {}
-  secretKey: SECRET_KEY
-  discordClientId: DISCORD_CLIENT_ID
-  discordClientSecret: DISCORD_CLIENT_SECRET
-  discordGuildId: DISCORD_GUILD_ID
-  clearmlApiAccessKey: CLEARML_API_ACCESS_KEY
-  clearmlApiSecretKey: CLEARML_API_SECRET_KEY
+  keys:
+    secretKey: SECRET_KEY
+    venteroMfaSecret: VENTERO_MFA_SECRET
+    artifactUploadSecret: ARTIFACT_UPLOAD_SECRET
+    discordClientId: DISCORD_CLIENT_ID
+    discordClientSecret: DISCORD_CLIENT_SECRET
+    discordPublicKey: DISCORD_PUBLIC_KEY
+    discordBotToken: DISCORD_BOT_TOKEN
+    discordGuildId: DISCORD_GUILD_ID
+    discordRoleAdmin: DISCORD_ROLE_ADMIN
+    discordRoleReviewer: DISCORD_ROLE_REVIEWER
+    discordRoleResearcher: DISCORD_ROLE_RESEARCHER
+    clearmlApiAccessKey: CLEARML_API_ACCESS_KEY
+    clearmlApiSecretKey: CLEARML_API_SECRET_KEY
+    githubAppId: GITHUB_APP_ID
+    githubAppInstallationId: GITHUB_APP_INSTALLATION_ID
+
+githubApp:
+  # Existing Secret with the GitHub App private key PEM (writable=false), or
+  # populate githubApp.privateKey when githubApp.create=true.
+  existingSecret: cervantes-compute-github-app
+  key: app-private-key.pem
+  create: false
+  privateKey: ""
+  mountPath: /etc/ventero/github
+  fileName: app-private-key.pem
+  # Env GITHUB_APP_PRIVATE_KEY_PATH written to the mounted file.
+  envTarget: /etc/ventero/github/app-private-key.pem
 
 resources:
   requests:
@@ -68,19 +125,35 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
-securityContext:
+podSecurityContext:
   runAsNonRoot: true
   runAsUser: 10001
   runAsGroup: 10001
   fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
+  seccompProfile:
+    type: RuntimeDefault
   capabilities:
     drop: ["ALL"]
 
 networkPolicy:
   enabled: true
   ingress:
+    # Cloudflare Tunnel connector (cervantes-ingress) forwards public traffic.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cervantes-ingress
+      ports:
+        - protocol: TCP
+          port: 3000
     - from:
         - namespaceSelector:
             matchLabels:
@@ -119,17 +192,27 @@ networkPolicy:
       ports:
         - protocol: TCP
           port: 8000
+    # HTTPS egress for GitHub (api.github.com, github.com) and Discord
+    # (discord.com, cdn.discordapp.com). NetworkPolicy cannot match FQDNs, so
+    # this is an ipBlock 0.0.0.0/0 on 443; restrict at cluster egress firewall
+    # if FQDN pinning is required.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
 
-# Node API host split (nodes.<domain>). Manifests only — never applied here.
+# Node API host (nodes.<domain>) and Maritornes endpoints. Node auth is
+# RFC 9421 HTTP Message Signature over HTTPS via Cloudflare Tunnel; no origin
+# mTLS termination is required. Manifests only — never applied here.
 nodes:
-  # Dedicated hostname used by Maritornes agents (mTLS terminated at Cloudflare).
+  # Dedicated hostname used by Maritornes agents.
   host: ""
-  # Ingress class used by ADAM K3s (Traefik by default).
+  # Ingress class used if routed through a cluster ingress controller.
   ingressClassName: ""
   tlsSecretName: ""
-  # CA material for node certificate issuance (supplied via external secret).
+  # Internal node CA material for certificate issuance (supplied externally).
   caExistingSecret: cervantes-compute-node-ca
   caKeyField: ca.key
   caCertField: ca.crt
-  # WAF annotation reference: require verified client certificate (cf.tls_client_auth.cert_verified).
-  cloudflareMtls: true
