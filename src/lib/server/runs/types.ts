@@ -16,4 +16,4 @@ export type RunDispatchIntentRow = typeof runDispatchIntents.$inferSelect;
 export type AdmissionState = 'ADMITTED' | 'BLOCKED' | 'WAITING_REVIEW';
 export type ExecutionState = 'PENDING' | 'WAITING' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'TIMED_OUT';
 export type DeliveryDestination = 'discord.parent' | 'discord.thread' | 'github.comment';
-export type DeliveryKind = 'summary' | 'milestone' | 'terminal';
+export type DeliveryKind = 'summary' | 'milestone' | 'terminal' | 'log';

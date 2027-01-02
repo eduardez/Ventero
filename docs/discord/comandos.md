@@ -63,3 +63,22 @@ terminal repetido no reejecuta sin `rerun`.
 Confirmar `rerun` o `cancel` abre un botón de un solo uso, ligado a actor,
 guild, canal/hilo, proyecto y versión, con TTL de 10 minutos. El botón revalida
 el rol en vivo antes de actuar.
+
+## Logs de entrenamiento
+
+| Subcomando | Rol | Efecto |
+|---|---|---|
+| `logs run:<id> [lines:25]` | solicitante, admin, reviewer/researcher del proyecto | Últimas líneas de consola de la tarea ClearML (`events.get_task_log`), saneadas; máximo 100 líneas inline. |
+
+- Cursor por run en `run_log_cursors` (`last_scroll_id` + `last_event_timestamp`):
+  reanuda desde el `scroll_id` guardado y, si expiró, relee desde `head`
+  filtrando por timestamp para no duplicar líneas. Los logs completos permanecen
+  en ClearML; Ventero solo guarda cursor y un extracto acotado.
+- El hilo Discord recibe actualizaciones de estado como máximo cada 30 s
+  (`VENTERO_LOG_STATUS_INTERVAL_MS`): mismas fechas de estado editan el mensaje
+  de estado existente; una transición de estado publica un mensaje nuevo.
+- El comentario del PR solo incluye un extracto `<details>` de ≤25 líneas cuando
+  el perfil aprobado tiene `logExcerptPublic: true` (por defecto `false`).
+- La redacción de secretos es **best-effort** (patrones de tokens, `Bearer`,
+  `api_key=`, claves ClearML, IPs/hosts internos). Un formato de secreto no
+  contemplado puede pasar: no escriba secretos en logs de entrenamiento.

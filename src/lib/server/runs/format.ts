@@ -10,6 +10,7 @@
  */
 
 import type { RunRowLike } from './types';
+import { sanitizeForDiscord, sanitizeForPublic } from '$lib/server/logs/sanitize';
 
 const MENTION_RE = /@(everyone|here)/gi;
 const USER_MENTION_RE = /<[@!&][0-9]+>/g;
@@ -86,12 +87,55 @@ export interface RunDisplay {
   run: RunRowLike;
   state: string;
   latestIssue: string | null;
-  events: Array<{ kind: string; created_at: Date | string }>;
+  events: Array<{ kind: string; created_at: Date | string; detail?: unknown }>;
   metrics?: MetricSummary;
   result?: Record<string, unknown>;
 }
 
-export function renderPrComment(display: RunDisplay, threadLinkApproved: boolean): string {
+/** Latest bounded console-log lines carried by `run.log` events. */
+export function latestLogExcerpt(events: RunDisplay['events']): { lines: string[]; truncated: boolean } {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i];
+    if (event.kind !== 'run.log') continue;
+    const detail = (event.detail ?? {}) as Record<string, unknown>;
+    const lines = Array.isArray(detail.lines) ? detail.lines.filter((l): l is string => typeof l === 'string') : [];
+    return { lines, truncated: detail.truncated === true };
+  }
+  return { lines: [], truncated: false };
+}
+
+function gpuLines(run: RunRowLike, events: RunDisplay['events']): { names: string[]; uuids: string[] } {
+  const result = (run.result ?? {}) as Record<string, unknown>;
+  const fromResult = result.gpu && typeof result.gpu === 'object' ? (result.gpu as Record<string, unknown>) : null;
+  let names: string[] = Array.isArray(fromResult?.model)
+    ? (fromResult!.model as unknown[]).filter((n): n is string => typeof n === 'string')
+    : typeof fromResult?.model === 'string'
+      ? [fromResult.model]
+      : [];
+  let uuids: string[] = Array.isArray(fromResult?.uuid)
+    ? (fromResult!.uuid as unknown[]).filter((n): n is string => typeof n === 'string')
+    : typeof fromResult?.uuid === 'string'
+      ? [fromResult.uuid]
+      : [];
+  if (!names.length && !uuids.length) {
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      if (events[i].kind !== 'run.worker_assigned') continue;
+      const detail = (events[i].detail ?? {}) as Record<string, unknown>;
+      names = Array.isArray(detail.gpu_names) ? (detail.gpu_names as unknown[]).filter((n): n is string => typeof n === 'string') : [];
+      uuids = Array.isArray(detail.gpu_uuids) ? (detail.gpu_uuids as unknown[]).filter((n): n is string => typeof n === 'string') : [];
+      break;
+    }
+  }
+  return { names, uuids };
+}
+
+const MAX_PR_EXCERPT_LINES = 25;
+
+export function renderPrComment(
+  display: RunDisplay,
+  threadLinkApproved: boolean,
+  opts: { logExcerptPublic?: boolean; profile?: { image?: string; imageDigest?: string; maxRuntimeMinutes?: number } | null } = {},
+): string {
   const { run, state } = display;
   const lines: string[] = [];
   lines.push(commentMarker(run.id));
@@ -99,12 +143,24 @@ export function renderPrComment(display: RunDisplay, threadLinkApproved: boolean
   lines.push('');
   lines.push(`- Run: \`${run.display_id}\``);
   lines.push(`- Commit: [${run.head_sha.slice(0, 7)}](https://github.com/${run.repo}/commit/${run.head_sha})`);
+  lines.push(`- Base: ${run.base_sha.slice(0, 7)}`);
   lines.push(`- Profile: \`${escapePublic(run.profile_name, 64)}@${escapePublic(run.profile_version, 32)}\``);
+  if (opts.profile?.image) {
+    const digest = opts.profile.imageDigest ? ` @ \`${opts.profile.imageDigest.slice(0, 19)}…\`` : '';
+    lines.push(`- Image: \`${escapePublic(opts.profile.image, 120)}\`${digest}`);
+  }
   lines.push(`- State: \`${escapePublic(state, 40)}\``);
   lines.push(`- Last update: ${isoUtc(run.updated_at)}`);
   lines.push(`- Elapsed: ${elapsed(run.created_at, run.terminal_at)}`);
+  if (opts.profile?.maxRuntimeMinutes) lines.push(`- Runtime cap: ${opts.profile.maxRuntimeMinutes} min`);
   if (run.execution_mode === 'simulation') {
     lines.push('- Result simulated · Excluded from official rankings');
+  }
+  const gpu = gpuLines(run, display.events);
+  if (gpu.names.length || gpu.uuids.length) {
+    const model = gpu.names.length ? escapePublic(gpu.names.join(', '), 120) : 'unknown model';
+    const uuids = gpu.uuids.length ? gpu.uuids.map((u) => `\`${escapePublic(u, 64)}\``).join(', ') : 'no UUID evidence';
+    lines.push(`- GPU: ${model} · ${uuids}`);
   }
   if (display.latestIssue) lines.push(`- Latest issue: ${escapePublic(display.latestIssue, 240)}`);
   if (display.metrics && display.metrics.primary) {
@@ -124,11 +180,34 @@ export function renderPrComment(display: RunDisplay, threadLinkApproved: boolean
       .join(' → ');
     lines.push(`- Events: ${history}`);
   }
+  if (opts.logExcerptPublic) {
+    const excerpt = latestLogExcerpt(display.events);
+    if (excerpt.lines.length) {
+      const safe = excerpt.lines
+        .slice(-MAX_PR_EXCERPT_LINES)
+        .map((l) => sanitizeForPublic(l, 300));
+      lines.push('');
+      lines.push('<details><summary>Sanitized log excerpt (last lines, best-effort redaction)</summary>');
+      lines.push('');
+      lines.push('```text');
+      lines.push(...safe);
+      lines.push('```');
+      if (excerpt.truncated || excerpt.lines.length > MAX_PR_EXCERPT_LINES) {
+        lines.push('_Excerpt truncated; full logs stay in ClearML._');
+      }
+      lines.push('');
+      lines.push('</details>');
+    }
+  }
   if (threadLinkApproved && run.thread_id) {
     lines.push(`- Discord thread: https://discord.com/channels/${run.guild_id}/${run.thread_id}`);
   }
   lines.push('');
-  lines.push('_Updated by Ventero. No raw logs or private identifiers are published here._');
+  lines.push(
+    opts.logExcerptPublic
+      ? '_Updated by Ventero. Shared excerpt is bounded and best-effort redacted; full logs stay in ClearML._'
+      : '_Updated by Ventero. No raw logs or private identifiers are published here._',
+  );
   return lines.join('\n');
 }
 
@@ -166,6 +245,22 @@ export function renderThreadMilestone(display: RunDisplay, message?: string): st
   const lines = [`**${run.display_id} · ${escapeDiscord(state, 40)}** · ${run.head_sha.slice(0, 7)}`];
   if (message) lines.push(escapeDiscord(message, 500));
   if (display.latestIssue) lines.push(`Issue: ${escapeDiscord(display.latestIssue, 260)}`);
+  const gpu = gpuLines(run, display.events);
+  if (gpu.names.length) lines.push(`GPU: ${escapeDiscord(gpu.names.join(', '), 120)}`);
+  if (display.metrics?.primary) {
+    const m = display.metrics.primary;
+    lines.push(`Metric: ${escapeDiscord(m.metric, 40)} ${m.value}${m.delta !== undefined ? ` (Δ ${m.delta > 0 ? '+' : ''}${m.delta})` : ''}`);
+  }
   lines.push(`Updated ${isoUtc(run.updated_at)} · Elapsed ${elapsed(run.created_at, run.terminal_at)}`);
   return lines.join('\n');
+}
+
+/** Thread log excerpt message: state header + bounded sanitized lines (Discord 2000-char cap). */
+export function renderThreadLog(display: RunDisplay, logLines: readonly string[]): string {
+  const { run, state } = display;
+  const header = `**${run.display_id} · ${escapeDiscord(state, 40)} · logs**`;
+  const safe = logLines.map((l) => sanitizeForDiscord(l, 180));
+  const body = safe.length ? `\`\`\`text\n${safe.join('\n')}\n\`\`\`` : '_No new log lines._';
+  const full = `${header}\n${body}`;
+  return full.length > 1900 ? `${full.slice(0, 1880)}\n…` : full;
 }

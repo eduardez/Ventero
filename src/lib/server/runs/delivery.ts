@@ -33,8 +33,10 @@ import { runtimeDiscordConfig } from '$lib/server/integrations/runtime';
 import {
   renderParentSummary,
   renderPrComment,
+  renderThreadLog,
   renderThreadMilestone,
   commentMarker,
+  latestLogExcerpt,
   summarizeMetrics,
 } from './format';
 import {
@@ -356,9 +358,19 @@ async function updateParent(
   return thread.parentMessageId;
 }
 
+/**
+ * Thread edit-vs-post rule: a log delivery edits the current thread status
+ * message in place only while the run stays in the same state; any state
+ * transition (or a first update with no status message yet) posts a new
+ * message and becomes the new status anchor. This preserves the historical
+ * milestone/terminal nonce contract (one new post per state transition).
+ */
 async function deliverThread(run: RunRowLike, delivery: RunDeliveryRow, deps: DeliveryDeps): Promise<string | null> {
   const display = await displayFor(run, delivery);
-  const content = renderThreadMilestone(display);
+  const logDelivery = delivery.kind === 'log';
+  const content = logDelivery
+    ? renderThreadLog(display, latestLogExcerpt(display.events).lines)
+    : renderThreadMilestone(display);
   const terminal = delivery.kind === 'terminal' || TERMINAL_STATES.includes(display.state);
   const { cfg, fetchImpl } = await apiConfig(deps.fetchImpl);
   const existing = await db.select().from(runs).where(eq(runs.id, run.id)).limit(1);
@@ -377,6 +389,16 @@ async function deliverThread(run: RunRowLike, delivery: RunDeliveryRow, deps: De
     return await withDeliveryLock(delivery, 'discord', async () => {
       const sentTerminal = await sentTerminalDelivery(run.id, 'discord.thread', delivery.id);
       if (sentTerminal) return sentTerminal.remoteId;
+      // Same-state edit: log deliveries reuse the thread's current status
+      // message instead of posting a new one every interval.
+      if (logDelivery && current.thread_status_message_id && !terminal) {
+        try {
+          await editChannelMessage(cfg.botToken, current.thread_id!, current.thread_status_message_id, content, { fetchImpl });
+          return current.thread_status_message_id;
+        } catch (e) {
+          if (!(e instanceof DiscordRestError && e.status === 404)) throw e;
+        }
+      }
       const msg = await postMessageOnce(
         cfg.botToken,
         current.thread_id!,
@@ -387,6 +409,9 @@ async function deliverThread(run: RunRowLike, delivery: RunDeliveryRow, deps: De
           ? [legacyThreadNonce(run.id, delivery.seq)].filter((n): n is string => n !== null)
           : [],
       );
+      if (!logDelivery) {
+        await db.update(runs).set({ thread_status_message_id: msg.id }).where(eq(runs.id, run.id));
+      }
       return msg.id;
     });
   } catch (e) {
@@ -404,7 +429,12 @@ async function deliverGitHub(run: RunRowLike, delivery: RunDeliveryRow, deps: De
   const profiles = await loadRunProfiles();
   const profile = profileForRun(run, profiles);
   const display = await displayFor(run, delivery);
-  const body = renderPrComment(display, profile?.discordLinkApproved === true);
+  const body = renderPrComment(display, profile?.discordLinkApproved === true, {
+    logExcerptPublic: profile?.logExcerptPublic === true,
+    profile: profile
+      ? { image: profile.image, imageDigest: profile.imageDigest, maxRuntimeMinutes: profile.maxRuntimeMinutes }
+      : null,
+  });
   if (run.pr_comment_id) {
     return withDeliveryLock(delivery, 'github', async () => {
       const sentTerminal = await sentTerminalDelivery(run.id, 'github.comment', delivery.id);

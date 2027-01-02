@@ -41,6 +41,8 @@ export interface RunProfile {
   primaryMetric?: string;
   metricComparable?: boolean;
   discordLinkApproved?: boolean;
+  /** Publish a bounded, sanitized log excerpt in the public PR comment. Default false. */
+  logExcerptPublic?: boolean;
 }
 
 export interface RunProjectBinding {
@@ -138,6 +140,7 @@ export async function loadRunProfiles(): Promise<RunProfile[]> {
       primaryMetric: typeof r.primaryMetric === 'string' && r.primaryMetric ? r.primaryMetric : undefined,
       metricComparable: r.metricComparable === true,
       discordLinkApproved: r.discordLinkApproved === true,
+      logExcerptPublic: r.logExcerptPublic === true,
     });
   }
   return profiles;
