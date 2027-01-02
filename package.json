@@ -25,7 +25,8 @@
     "db:studio": "drizzle-kit studio",
     "lint:types": "tsc --noEmit",
     "prepare": "husky install || true",
-    "discord:identity": "bun scripts/discord/commands.ts identity"
+    "discord:identity": "bun scripts/discord/commands.ts identity",
+    "release:prepare": "bun scripts/release-prepare.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.1",
