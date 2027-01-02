@@ -26,6 +26,8 @@ import {
   spkiDerFromPem,
 } from "./signature";
 import { KEY_OVERLAP_MS } from "./auth";
+import { bindEnrollmentNode } from "$lib/server/workers/reconcile";
+import { upsertGpuDevice } from "$lib/server/workers/reconcile";
 
 export const ENROLL_TTL_MS = 10 * 60 * 1000;
 export const ENROLL_RATE_LIMIT = { max: 5, windowMs: 60_000 };
@@ -265,6 +267,10 @@ export async function approveEnrollment(
       .update(enrollSessions)
       .set({ approved_at: now, approved_by: approver, worker_id: worker.id })
       .where(eq(enrollSessions.code, code));
+
+    // Bind the approved worker to its physical node (re-enrollment of the
+    // same hostname reuses the node instead of duplicating it).
+    await bindEnrollmentNode(tx, { workerId: worker.id, hostname: session.hostname }, now);
 
     return {
       worker_id: worker.id,
@@ -618,6 +624,25 @@ export async function applyInventory(workerId: string, input: InventoryInput) {
     .update(workers)
     .set({ policy: nextPolicy, updated_at: now })
     .where(eq(workers.id, workerId));
+
+  // Normalize the reported devices into gpu_devices (once per hardware UUID)
+  // when the worker is bound to a physical node. Unlinked workers keep
+  // reporting in policy.accelerators only; they never count as capacity.
+  if (worker.node_id) {
+    for (const a of input.accelerators) {
+      if (!a.uuid?.trim()) continue;
+      await upsertGpuDevice(
+        worker.node_id,
+        {
+          uuid: a.uuid,
+          model: a.model ?? undefined,
+          memory_mb: a.vram_mb ?? 0,
+        },
+        now,
+      );
+    }
+  }
+
   return {
     revision: input.revision,
     worker_id: workerId,
