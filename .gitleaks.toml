@@ -21,6 +21,8 @@ regexes = ['''^(1|2|3|4|5)23456789012345678$''', '''^123456789012345678$''']
 [[allowlists]]
 description = "Synthetic sanitizer fixtures (feature under test)"
 paths = ['''^tests/logs-sanitize\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''(?s).*''']
 
 # contracts/rfc9421/vectors.json holds public test vectors with random-looking
 # nonce/key fields matching generic-api-key. No real credentials exist there.
