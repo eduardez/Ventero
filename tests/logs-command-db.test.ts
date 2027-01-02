@@ -37,6 +37,7 @@ const envValues = {
 const savedEnv: Partial<Record<keyof typeof envValues, string | undefined>> = {};
 const ACTOR = '910000000000000001';
 const OTHER_ACTOR = '910000000000000002';
+const OTHER_CHANNEL = '623456789012345678';
 
 beforeEach(() => {
   for (const [key, value] of Object.entries(envValues)) {
@@ -187,7 +188,7 @@ describe('/ventero logs run:<id>', () => {
               {
                 id: other,
                 guildId: envValues.DISCORD_GUILD_ID,
-                channelId: envValues.DISCORD_ALLOWED_CHANNEL_IDS,
+                channelId: OTHER_CHANNEL,
                 project: other,
                 repo: 'example/other',
                 repositoryId: '999',
@@ -204,8 +205,8 @@ describe('/ventero logs run:<id>', () => {
           `vitest-${seeded.tag}-other`,
         ],
       );
-      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR);
-      const res = await handleCommand(interaction, actorFor(OTHER_ACTOR), deps);
+      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR, { channelId: OTHER_CHANNEL });
+      const res = await handleCommand(interaction, actorFor(OTHER_ACTOR, OTHER_CHANNEL), deps);
       const content = String(res.data?.content ?? '');
       expect(content).toMatch(/No such run for your project/);
       expect(content).not.toContain('step 1 ok');
