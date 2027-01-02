@@ -112,7 +112,7 @@ async function cleanup(ctx: { runId: string; tag: string }) {
   await db.$client.query('delete from config_revisions where applied_by=$1', [`vitest-${ctx.tag}`]);
 }
 
-function logsInteraction(runDisplay: string, userId: string, opts: { lines?: string; channelId?: string } = {}): DiscordInteraction {
+function logsInteraction(runDisplay: string, userId: string, opts: { lines?: string; channelId?: string; guildId?: string } = {}): DiscordInteraction {
   const options: Array<{ name: string; type: number; value?: string }> = [
     { name: 'run', type: 3, value: runDisplay },
   ];
@@ -121,7 +121,7 @@ function logsInteraction(runDisplay: string, userId: string, opts: { lines?: str
     id: `vitest-logs-${randomUUID()}`,
     application_id: envValues.DISCORD_CLIENT_ID,
     type: 2,
-    guild_id: envValues.DISCORD_GUILD_ID,
+    guild_id: opts.guildId ?? envValues.DISCORD_GUILD_ID,
     channel_id: opts.channelId ?? envValues.DISCORD_ALLOWED_CHANNEL_IDS,
     member: { user: { id: userId, username: 'tester' }, roles: [envValues.DISCORD_ROLE_RESEARCHER] },
     data: { name: 'ventero', options: [{ type: 1, name: 'logs', options }] },
@@ -220,8 +220,11 @@ describe('/ventero logs run:<id>', () => {
     if (!(await dbReady())) return ctx.skip();
     const seeded = await seed(`${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
     try {
-      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR);
-      const res = await handleCommand(interaction, actorFor(OTHER_ACTOR), deps);
+      // A genuinely different guild: the run's guild_id never matches, so
+      // visibleRun must fail closed before any project/role resolution.
+      const foreignGuild = { ...actorFor(OTHER_ACTOR), guildId: '723456789012345678' };
+      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR, { guildId: '723456789012345678' });
+      const res = await handleCommand(interaction, foreignGuild, deps);
       expect(String(res.data?.content ?? '')).toMatch(/No such run for your project/);
     } finally {
       await cleanup(seeded);
