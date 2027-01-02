@@ -34,6 +34,9 @@ import {
 
 export const ENROLL_TTL_MS = 10 * 60 * 1000;
 export const ENROLL_RATE_LIMIT = { max: 5, windowMs: 60_000 };
+// Enrollment polling is once per 2s by the node; keep a burst allowance for
+// retries while still limiting abuse by IP.
+export const ENROLL_POLL_RATE_LIMIT = { max: 60, windowMs: 60_000 };
 export const HEARTBEAT_RATE_LIMIT = { max: 6, windowMs: 60_000 };
 export const HEARTBEAT_MAX_BYTES = 8 * 1024;
 export const INVENTORY_MAX_BYTES = 16 * 1024;
