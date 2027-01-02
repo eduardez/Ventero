@@ -13,7 +13,7 @@ useDefault = true
 description = "Synthetic Discord IDs in unit test fixtures"
 paths = ['''^tests/.*\.test\.ts$''']
 regexTarget = "match"
-regexes = ['''^(1|2|3|4|5)23456789012345678$''']
+regexes = ['''^(1|2|3|4|5)23456789012345678$''', '''^123456789012345678$''']
 
 # contracts/rfc9421/vectors.json holds public test vectors with random-looking
 # nonce/key fields matching generic-api-key. No real credentials exist there.
