@@ -102,6 +102,12 @@ spec:
                   name: {{ .Values.secrets.existingSecret }}
                   key: {{ .Values.secrets.keys.discordRoleResearcher }}
                   optional: true
+            - name: VENTERO_ADMIN_DISCORD_IDS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ .Values.secrets.keys.venteroAdminDiscordIds }}
+                  optional: true
             - name: CLEARML_API_ACCESS_KEY
               valueFrom:
                 secretKeyRef:

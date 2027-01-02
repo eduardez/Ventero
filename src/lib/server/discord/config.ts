@@ -68,6 +68,53 @@ export function assertNoMixedEnvironment(env: NodeJS.ProcessEnv = process.env): 
     throw new DiscordConfigError('DEV Discord allowlist is forbidden when APP_ENV=production');
   }
 }
+export interface DiscordAdminAllowlist {
+  /** Decimal string IDs, never coerced to JS numbers (snowflakes exceed 2^53). */
+  ids: string[];
+  has(userId: string): boolean;
+}
+
+/**
+ * Dashboard admin allowlist (env-only, `VENTERO_ADMIN_DISCORD_IDS`).
+ * Comma-separated decimal Discord snowflake IDs stored as strings. Unset or
+ * blank means no dashboard admins (fail closed, no one is promoted). Empty
+ * entries between commas, non-decimal entries and duplicates are rejected.
+ */
+export function discordAdminAllowlist(env: NodeJS.ProcessEnv = process.env): DiscordAdminAllowlist {
+  const raw = env.VENTERO_ADMIN_DISCORD_IDS ?? '';
+  if (!raw.trim()) return { ids: [], has: () => false };
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const id = part.trim();
+    if (!id) {
+      throw new DiscordConfigError(
+        'VENTERO_ADMIN_DISCORD_IDS contains an empty entry',
+        'discord_admin_allowlist_invalid',
+      );
+    }
+    if (!isDecimalId(id)) {
+      throw new DiscordConfigError(
+        'VENTERO_ADMIN_DISCORD_IDS must be comma-separated decimal string IDs',
+        'discord_admin_allowlist_invalid',
+      );
+    }
+    if (seen.has(id)) {
+      throw new DiscordConfigError(
+        'VENTERO_ADMIN_DISCORD_IDS contains a duplicate ID',
+        'discord_admin_allowlist_duplicate',
+      );
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+  return { ids, has: (userId: string) => typeof userId === 'string' && seen.has(userId) };
+}
+
+/** Boot-time validation of the env-only admin allowlist (fails closed). */
+export function assertAdminAllowlistConfig(env: NodeJS.ProcessEnv = process.env): DiscordAdminAllowlist {
+  return discordAdminAllowlist(env);
+}
 
 export interface DiscordOAuthConfig {
   clientId: string;

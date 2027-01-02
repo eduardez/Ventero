@@ -9,7 +9,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ROLES, type Role } from '$lib/schemas/domain';
 import type { Principal } from './session';
-import { DiscordConfigError, discordOAuthConfig, resolveEntitlements } from '$lib/server/discord/config';
+import {
+  DiscordConfigError,
+  discordAdminAllowlist,
+  discordOAuthConfig,
+  isDecimalId,
+  resolveEntitlements,
+} from '$lib/server/discord/config';
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
 const DISCORD_AUTH_URL = 'https://discord.com/oauth2/authorize';
@@ -100,6 +106,16 @@ export function resolveDiscordRole(roleIds: string[]): Role {
   return mapRoles(roleIds, getConfig().roleMap);
 }
 
+/**
+ * Dashboard role: `admin` iff the OAuth2-verified Discord user ID is in the
+ * env-only allowlist; otherwise `outsider`. Discord guild roles (including
+ * DISCORD_ROLE_ADMIN) never grant dashboard-admin on their own.
+ */
+export function resolveDashboardRole(userId: string, env: NodeJS.ProcessEnv = process.env): Role {
+  if (!isDecimalId(userId)) return 'outsider';
+  return discordAdminAllowlist(env).has(userId) ? 'admin' : 'outsider';
+}
+
 export interface CompleteOAuthOptions {
   fetchImpl?: typeof fetch;
 }
@@ -156,13 +172,16 @@ export async function completeDiscordOAuth(
   const member = (await memberRes.json()) as { roles?: string[] };
   const roleIds = Array.isArray(member.roles) ? member.roles : [];
   if (!ROLES.length) throw new DiscordOAuthError('No roles configured', 500);
-  const entitlements = resolveEntitlements(roleIds, config.roleMap);
+  if (!isDecimalId(user.id)) throw new DiscordOAuthError('Discord user response has invalid id', 502);
 
+  // Dashboard authority is the env allowlist only; guild role mapping stays
+  // the execution-permission context resolved by Discord interactions.
+  const dashboardRole: Role = resolveDashboardRole(user.id);
   return {
     userId: user.id,
     username: user.username || user.id,
-    role: entitlements.primary,
-    roles: entitlements.roles,
+    role: dashboardRole,
+    roles: dashboardRole === 'admin' ? ['admin'] : [],
     roleIds,
     guildId: config.guildId,
   };

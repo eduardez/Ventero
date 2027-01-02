@@ -11,6 +11,13 @@
 
 Fuente única: `src/lib/schemas/domain.ts`.
 
+El rol `admin` de dashboard se concede **solo** por identidad OAuth2
+verificada presente en `VENTERO_ADMIN_DISCORD_IDS` (env/Secret, IDs decimales
+separados por coma, nunca números JS). `DISCORD_ROLE_ADMIN` y demás
+`DISCORD_ROLE_*` quedan como contexto de permisos de ejecución en
+interacciones Discord y no otorgan acceso al dashboard. Sin allowlist, la
+sesión OAuth2 es `outsider` y el dashboard responde 403.
+
 ## Consecuencias
 
 - Researcher, reviewer y outsider no pueden crear, aprobar, despachar,

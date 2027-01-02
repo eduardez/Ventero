@@ -25,6 +25,9 @@ export const GET: RequestHandler = async (event) => {
     'CLEARML_API_SECRET_KEY',
   ]);
   const discord = configured(['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_GUILD_ID']);
+  // Dashboard admin allowlist (VENTERO_ADMIN_DISCORD_IDS) is env/Secret-only and
+  // parsed by src/lib/server/discord/config.ts: config.ts is env-only, so no
+  // web route or settings field may write it. Only presence is reported.
   const github = configured(['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY_PATH', 'GITHUB_APP_INSTALLATION_ID']);
 
   const integrations = [

@@ -22,6 +22,7 @@ const env = {
   DISCORD_OAUTH_REDIRECT_URI: 'http://localhost:5173/api/v1/auth/callback',
   DISCORD_ROLE_ADMIN: '323456789012345678',
   DISCORD_ROLE_RESEARCHER: '423456789012345678',
+  VENTERO_ADMIN_DISCORD_IDS: '1338577173702770708,2338577173702770708',
 };
 
 const saved: Record<string, string | undefined> = {};
@@ -39,7 +40,9 @@ afterEach(() => {
   }
 });
 
-function fakeDiscord(opts: { roles?: string[]; memberStatus?: number; token?: boolean } = {}) {
+function fakeDiscord(
+  opts: { roles?: string[]; memberStatus?: number; token?: boolean; userId?: string } = {},
+) {
   const calls: string[] = [];
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -51,7 +54,9 @@ function fakeDiscord(opts: { roles?: string[]; memberStatus?: number; token?: bo
       expect(body.get('grant_type')).toBe('authorization_code');
       return Response.json({ access_token: 'tok' });
     }
-    if (url.endsWith('/users/@me')) return Response.json({ id: '999', username: 'tester' });
+    if (url.endsWith('/users/@me')) {
+      return Response.json({ id: opts.userId ?? '111111111111111111', username: 'tester' });
+    }
     if (url.includes('/guilds/')) {
       const status = opts.memberStatus ?? 200;
       if (status !== 200) return new Response('{}', { status });
@@ -73,20 +78,37 @@ describe('Discord OAuth2 flow', () => {
     await expect(completeDiscordOAuth('code', 'unknown-state', { fetchImpl: impl })).rejects.toMatchObject({ status: 400 });
   });
 
-  it('preserves every mapped entitlement on the principal', async () => {
-    const { state } = beginDiscordOAuth();
-    const { impl, calls } = fakeDiscord({
-      roles: [env.DISCORD_ROLE_RESEARCHER, env.DISCORD_ROLE_ADMIN, '111111111111111111'],
-    });
-    const principal = await completeDiscordOAuth('code', state, { fetchImpl: impl });
-    expect(principal.role).toBe('admin');
-    expect(principal.roles).toEqual(['admin', 'researcher']);
-    expect(principal.roleIds).toEqual([env.DISCORD_ROLE_RESEARCHER, env.DISCORD_ROLE_ADMIN, '111111111111111111']);
-    expect(principal.guildId).toBe(env.DISCORD_GUILD_ID);
-    expect(calls).toHaveLength(3);
+  it('grants dashboard admin only for allowlisted OAuth user IDs (string precision)', async () => {
+    for (const id of ['1338577173702770708', '2338577173702770708']) {
+      const { state } = beginDiscordOAuth();
+      const { impl, calls } = fakeDiscord({
+        userId: id,
+        roles: [env.DISCORD_ROLE_RESEARCHER, env.DISCORD_ROLE_ADMIN, '111111111111111111'],
+      });
+      const principal = await completeDiscordOAuth('code', state, { fetchImpl: impl });
+      expect(principal.userId).toBe(id);
+      expect(principal.role).toBe('admin');
+      expect(principal.roles).toEqual(['admin']);
+      expect(principal.roleIds).toEqual([env.DISCORD_ROLE_RESEARCHER, env.DISCORD_ROLE_ADMIN, '111111111111111111']);
+      expect(principal.guildId).toBe(env.DISCORD_GUILD_ID);
+      expect(calls).toHaveLength(3);
+    }
   });
 
-  it('maps users without mapped roles to outsider and denies non-members', async () => {
+  it('does not grant dashboard admin to guild DISCORD_ROLE_ADMIN holders outside the allowlist', async () => {
+    // Nearest unlisted snowflake (differs in final digit) must not match.
+    const { state } = beginDiscordOAuth();
+    const { impl } = fakeDiscord({
+      userId: '1338577173702770709',
+      roles: [env.DISCORD_ROLE_RESEARCHER, env.DISCORD_ROLE_ADMIN],
+    });
+    const principal = await completeDiscordOAuth('code', state, { fetchImpl: impl });
+    expect(principal.role).toBe('outsider');
+    expect(principal.roles).toEqual([]);
+    expect(principal.roleIds).toContain(env.DISCORD_ROLE_ADMIN);
+  });
+
+  it('maps unlisted users (even with guild roles) to outsider and denies non-members', async () => {
     const first = beginDiscordOAuth();
     const unmapped = await completeDiscordOAuth('code', first.state, {
       fetchImpl: fakeDiscord({ roles: ['111111111111111111'] }).impl,
