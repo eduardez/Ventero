@@ -5,6 +5,24 @@ Format: one entry per relevant change. Operational details live in `docs/` and
 
 ## [Unreleased]
 
+### CI/CD, release pipeline and supply chain (02/01/2027)
+- CI hardened: GitHub Actions pinned by commit SHA, `gitleaks` secret scan with
+  an in-repo allowlist (`.gitleaks.toml`), `bun audit --audit-level=high`,
+  `helm lint`/`helm template` via existing Makefile targets, and Conventional
+  Commits enforced on PR titles. `.github/dependabot.yml` covers Bun and
+  GitHub Actions.
+- Release pipeline (owner-operated, no external release service): manual SemVer
+  tags `vX.Y.Z`; `scripts/release-prepare.mjs` derives the next version from
+  Conventional Commits, bumps `package.json` and Helm `Chart.yaml`
+  `version`/`appVersion`, writes the CHANGELOG section, and creates the
+  annotated tag. A `workflow_dispatch` workflow opens the bump PR; merging and
+  pushing the tag remain owner actions.
+- `release.yml` runs on `v*` tags only: checks, GHCR image
+  (`ghcr.io/eduardez/cervantes-compute:<tag>` and `:sha-<short>`), SBOM
+  (SPDX JSON), build provenance attestation, and a GitHub Release with the
+  CHANGELOG notes + SBOM + `digest.txt`. Tag suffixes `-rc`/`-beta` mark
+  prereleases. No workflow deploys: no kubectl/helm apply anywhere.
+
 ### PR runs vertical slice, ClearML worker discovery, flat dark theme (01/01/2027)
 - Migrations `0005`/`0006`: `run_artifacts`, `runs`, `run_events`,
   `run_deliveries`, `run_dispatch_intents` and the `run_display_seq` sequence

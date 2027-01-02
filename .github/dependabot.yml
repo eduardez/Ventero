@@ -1,0 +1,24 @@
+# File: .github/dependabot.yml
+# Purpose: Weekly Dependabot updates for Bun lockfile and pinned GitHub Actions.
+# Backlinks: .github/workflows/ci.yml, .github/workflows/release.yml
+# Last: 2027-01-02
+version: 2
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+      include: "scope"

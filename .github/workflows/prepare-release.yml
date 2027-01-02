@@ -1,0 +1,72 @@
+# File: .github/workflows/prepare-release.yml
+# Purpose: Owner-triggered release preparation: bump version, update
+#          CHANGELOG.md, open a PR. Merging and tagging stay manual (owner).
+# Backlinks: scripts/release-prepare.mjs, .github/workflows/release.yml
+# Last: 2027-01-02
+#
+# NO DEPLOY, NO AUTO-TAG: this workflow only opens a PR. It does not create
+# tags, releases, images, or cluster changes. After the PR merges, the owner tags manually
+# (`git tag -a vX.Y.Z && git push origin vX.Y.Z`), which is the only trigger
+# for release.yml. PRs opened with GITHUB_TOKEN do not trigger CI workflows,
+# so verify the release PR locally or re-run checks before merging.
+
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: "SemVer bump level"
+        required: true
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.0"
+      - name: Prepare release files
+        env:
+          LEVEL: ${{ inputs.level }}
+        run: bun scripts/release-prepare.mjs --level "$LEVEL" --no-commit
+      - name: Read new version
+        id: version
+        run: echo "value=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+      - name: Push branch and open PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          branch="release/v${VERSION}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "branch $branch already exists on origin; delete it or bump manually" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add package.json deploy/helm/cervantes-compute/Chart.yaml CHANGELOG.md
+          git commit -m "chore(release): v${VERSION}"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(release): v${VERSION}" \
+            --body "Automated release prep for v${VERSION} (level: ${{ inputs.level }}). Bumps package.json and Helm Chart.yaml version/appVersion and adds the CHANGELOG.md section. Merging does not tag or publish: the owner pushes the annotated tag v${VERSION} afterwards. Opened with GITHUB_TOKEN, so CI does not run automatically on this PR; run checks locally or reopen it before merging."

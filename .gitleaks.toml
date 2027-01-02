@@ -1,0 +1,22 @@
+# File: .gitleaks.toml
+# Purpose: Gitleaks config; defaults plus narrow allowlists for synthetic test data.
+# Backlinks: .github/workflows/ci.yml, SECURITY.md
+# Last: 2027-01-02
+
+[extend]
+useDefault = true
+
+# Test fixtures use placeholder Discord snowflake IDs (123456789012345678 etc.)
+# that match the discord-client-id rule. Only exact synthetic IDs are allowed,
+# only under tests/.
+[[allowlists]]
+description = "Synthetic Discord IDs in unit test fixtures"
+paths = ['''^tests/.*\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^(1|2|3|4|5)23456789012345678$''']
+
+# contracts/rfc9421/vectors.json holds public test vectors with random-looking
+# nonce/key fields matching generic-api-key. No real credentials exist there.
+[[allowlists]]
+description = "Public RFC 9421 test vectors (no credentials)"
+paths = ['''^contracts/rfc9421/vectors\.json$''']
