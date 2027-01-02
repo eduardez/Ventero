@@ -1,7 +1,7 @@
 # File: deploy/helm/cervantes-compute/templates/_helpers.tpl
-# Purpose: Shared name/label helpers for cervantes-compute templates.
+# Purpose: Shared name/label/namespace helpers for cervantes-compute templates.
 # Backlinks: all templates in deploy/helm/cervantes-compute/templates/
-# Last: 2025-12-30
+# Last: 2027-01-02
 {{- define "cervantes-compute.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
@@ -12,6 +12,10 @@
 {{- else }}
 {{- printf "%s-%s" .Release.Name (include "cervantes-compute.name" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
+{{- end }}
+
+{{- define "cervantes-compute.namespace" -}}
+{{- default "ventero" .Values.namespace.name }}
 {{- end }}
 
 {{- define "cervantes-compute.labels" -}}
@@ -25,4 +29,22 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "cervantes-compute.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "cervantes-compute.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "cervantes-compute.databaseEnv" -}}
+- name: POSTGRES_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.postgres.existingSecret }}
+      key: {{ .Values.postgres.passwordKey }}
+- name: DATABASE_URL
+  value: "postgresql://{{ .Values.postgres.username }}:$(POSTGRES_PASSWORD)@{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/{{ .Values.postgres.database }}"
+{{- end }}
+
+{{- define "cervantes-compute.artifactsClaim" -}}
+{{- default (printf "%s-artifacts" (include "cervantes-compute.fullname" .)) .Values.artifacts.existingClaim }}
+{{- end }}
+
+{{- define "cervantes-compute.nodesTlsSecret" -}}
+{{- default (printf "%s-tls" (include "cervantes-compute.fullname" .)) .Values.nodes.tlsSecretName }}
 {{- end }}

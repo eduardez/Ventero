@@ -1,0 +1,216 @@
+# File: deploy/helm/cervantes-compute/values.example.yaml
+# Purpose: Complete production values template for cervantes-compute.
+#          Placeholders only — never commit real secrets.
+# Usage:
+#   helm install ventero deploy/helm/cervantes-compute \
+#     -n ventero --create-namespace -f my-values.yaml
+# Backlinks: values.yaml, templates/*
+# Last: 2027-01-02
+
+replicaCount: 2
+
+namespace:
+  name: ventero
+  # Set false if the Namespace is pre-provisioned by the platform team.
+  create: true
+
+image:
+  repository: ghcr.io/eduardez/cervantes-compute
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 3000
+  targetPort: 3000
+
+serviceMonitor:
+  # Keep disabled unless a scrape pipeline can parse /api/v1/health/ready (JSON).
+  enabled: false
+  interval: 30s
+  path: /api/v1/health/ready
+  labels: {}
+
+postgres:
+  host: cervantes-compute-postgres
+  port: 5432
+  database: ventero
+  username: ventero
+  # Pre-created Secret with key `password` (see postgres.passwordKey).
+  existingSecret: cervantes-compute-db
+  passwordKey: password
+
+migrations:
+  enabled: true
+  hookWeight: -5
+  backoffLimit: 3
+
+artifacts:
+  # Leave empty and create=true to provision a PVC of sizeGiB; or reference an
+  # existing PVC via existingClaim.
+  existingClaim: ""
+  create: true
+  storageClassName: ""
+  sizeGiB: 50
+
+env:
+  APP_ENV: production
+  NODE_ENV: production
+  PORT: "3000"
+  HOST: "0.0.0.0"
+  VENTERO_EXECUTION_MODE: clearml
+  SIMULATION_MODE: "false"
+  SIMULATION_STEP_MS: "500"
+  VENTERO_DISABLE_SCHEDULER: "0"
+  VENTERO_RUNS_DISPATCH_ENABLED: "false"
+  DISCORD_OAUTH_REDIRECT_URI: "https://ventero.cervanteslabs.org/api/v1/auth/callback"
+  DISCORD_INTERACTIONS_ENABLED: "false"
+  DISCORD_SUBMISSIONS_ENABLED: "false"
+  DISCORD_ALLOWED_CHANNEL_IDS: ""
+  CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8000"
+  CLEARML_PROJECT: cervantes-compute
+  CLEARML_TRUSTED_QUEUE: ""
+  GITHUB_API_HOST: "https://api.github.com"
+  ARTIFACT_DIR: "/var/lib/ventero/artifacts"
+
+secrets:
+  # Pre-created Secret `cervantes-compute-secrets` (see README) holding all keys
+  # listed below. Keep create=false in Git; set values only via secure CI.
+  existingSecret: cervantes-compute-secrets
+  create: false
+  # Provide values here only in a private values file excluded from Git when
+  # secrets.create=true. Required Secret keys in existingSecret otherwise:
+  #   SECRET_KEY, VENTERO_MFA_SECRET, ARTIFACT_UPLOAD_SECRET,
+  #   DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_PUBLIC_KEY,
+  #   DISCORD_BOT_TOKEN, DISCORD_GUILD_ID, DISCORD_ROLE_ADMIN,
+  #   DISCORD_ROLE_REVIEWER, DISCORD_ROLE_RESEARCHER,
+  #   CLEARML_API_ACCESS_KEY, CLEARML_API_SECRET_KEY,
+  #   GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID
+  values: {}
+  keys:
+    secretKey: SECRET_KEY
+    venteroMfaSecret: VENTERO_MFA_SECRET
+    artifactUploadSecret: ARTIFACT_UPLOAD_SECRET
+    discordClientId: DISCORD_CLIENT_ID
+    discordClientSecret: DISCORD_CLIENT_SECRET
+    discordPublicKey: DISCORD_PUBLIC_KEY
+    discordBotToken: DISCORD_BOT_TOKEN
+    discordGuildId: DISCORD_GUILD_ID
+    discordRoleAdmin: DISCORD_ROLE_ADMIN
+    discordRoleReviewer: DISCORD_ROLE_REVIEWER
+    discordRoleResearcher: DISCORD_ROLE_RESEARCHER
+    clearmlApiAccessKey: CLEARML_API_ACCESS_KEY
+    clearmlApiSecretKey: CLEARML_API_SECRET_KEY
+    githubAppId: GITHUB_APP_ID
+    githubAppInstallationId: GITHUB_APP_INSTALLATION_ID
+
+githubApp:
+  # Pre-created Secret with the GitHub App private key. Mounted read-only at
+  # githubApp.mountPath; GITHUB_APP_PRIVATE_KEY_PATH points to envTarget.
+  existingSecret: cervantes-compute-github-app
+  key: app-private-key.pem
+  create: false
+  privateKey: ""
+  mountPath: /etc/ventero/github
+  fileName: app-private-key.pem
+  envTarget: /etc/ventero/github/app-private-key.pem
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 384Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  seccompProfile:
+    type: RuntimeDefault
+  capabilities:
+    drop: ["ALL"]
+
+networkPolicy:
+  enabled: true
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cervantes-ingress
+      ports:
+        - protocol: TCP
+          port: 3000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 3000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 3000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cervantes-compute-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: clearml
+      ports:
+        - protocol: TCP
+          port: 8000
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+
+nodes:
+  # Set to the public node API hostname (e.g. nodes.ventero.cervanteslabs.org)
+  # when exposing the Maritornes endpoints on a separate host.
+  host: ""
+  ingressClassName: ""
+  tlsSecretName: ""
+  caExistingSecret: cervantes-compute-node-ca
+  caKeyField: ca.key
+  caCertField: ca.crt

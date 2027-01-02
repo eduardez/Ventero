@@ -1,0 +1,30 @@
+# File: deploy/helm/cervantes-compute/templates/networkpolicy-node-api.yaml
+# Purpose: Restrict ingress for the dedicated node API host to the Cloudflare
+#          Tunnel connector namespace (cervantes-ingress). Node auth is RFC 9421
+#          HTTP Message Signatures over HTTPS through the tunnel; no origin mTLS
+#          or ingress-nginx client certificate termination is required.
+# Backlinks: templates/networkpolicy.yaml, values.yaml (nodes)
+# Last: 2027-01-02
+{{- if .Values.nodes.host }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cervantes-compute.fullname" . }}-nodes
+  namespace: {{ include "cervantes-compute.namespace" . }}
+  labels:
+    {{- include "cervantes-compute.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cervantes-compute.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cervantes-ingress
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.targetPort }}
+{{- end }}
