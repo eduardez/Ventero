@@ -190,6 +190,38 @@ export class GitHubClient {
     await this.request(cfg, path, commentSchema, { method: 'PATCH', body: { body }, fetchImpl });
   }
 
+  /**
+   * Fetch a single file from the repository at an exact commit SHA via the
+   * contents API. Returns null on 404 (file absent); other failures throw.
+   */
+  async getFileAtRef(
+    cfg: GitHubConfig,
+    repoFullName: string,
+    path: string,
+    ref: string,
+    fetchImpl?: typeof fetch,
+  ): Promise<{ content: string; sha: string } | null> {
+    const cleanPath = path.replace(/^\/+/, '');
+    const encoded = cleanPath.split('/').map(encodeURIComponent).join('/');
+    const githubPath = `/repos/${repoFullName}/contents/${encoded}?ref=${encodeURIComponent(ref)}`;
+    try {
+      const body = await this.request(
+        cfg,
+        githubPath,
+        z.object({ content: z.string(), encoding: z.string().optional(), sha: z.string() }).loose(),
+        { fetchImpl },
+      );
+      const content =
+        body.encoding === 'base64' || body.encoding === undefined
+          ? Buffer.from(body.content.replace(/\n/g, ''), 'base64').toString('utf8')
+          : body.content;
+      return { content, sha: body.sha };
+    } catch (e) {
+      if (e instanceof GitHubError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
   async listComments(cfg: GitHubConfig, repoFullName: string, number: number, fetchImpl?: typeof fetch): Promise<Array<{ id: string; body: string; isBot: boolean }>> {
     const comments: Array<{ id: string; body: string; isBot: boolean }> = [];
     for (let page = 1; ; page++) {

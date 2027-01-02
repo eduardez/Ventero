@@ -177,6 +177,7 @@ function canUseCommand(entitlements: DiscordEntitlements, command: string): bool
     case 'results':
     case 'run':
     case 'rerun':
+    case 'queues':
       return entitlements.has('admin') || entitlements.has('reviewer') || entitlements.has('researcher');
     default:
       return false;
@@ -473,6 +474,66 @@ function deferred(
   return { type: CALLBACK_TYPE.DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } };
 }
 
+function formatHardwareRequirements(value: Record<string, unknown>): string {
+  const entries = Object.entries(value ?? {});
+  if (!entries.length) return 'not specified';
+  return entries.map(([key, val]) => `${key}=${typeof val === 'string' ? val : JSON.stringify(val)}`).join(', ');
+}
+
+function queueOperationalDescription(present: boolean, enabled: boolean): string {
+  if (!present) return 'STALE';
+  if (!enabled) return 'DISABLED';
+  return 'CONNECTED';
+}
+
+/** `/ventero queues`: only queues bound to the requester's project and roles. */
+async function handleQueuesCommand(actor: ActorContext): Promise<InteractionResponseBody> {
+  const { matchRunProject } = await import('$lib/server/runs/config');
+  const binding = await matchRunProject(actor.guildId, actor.channelId);
+  if (!binding) {
+    return ephemeral('This channel is not bound to an approved Ventero run project.');
+  }
+  const { listQueuePoliciesWithStats, queueTaskCountsByName, normalizeBindings } = await import(
+    '$lib/server/queues/catalog'
+  );
+  const queues = (
+    await listQueuePoliciesWithStats({ project: binding.project, roles: actor.entitlements.roles })
+  ).filter((item) => item.enabled && item.present_in_catalog);
+  if (!queues.length) {
+    return ephemeral(
+      `No ClearML queue is authorized for project \`${binding.project}\` and your role. Queue selection is never substituted; ask an operator to review the queue catalog.`,
+    );
+  }
+  const counts = await queueTaskCountsByName();
+  const lines = [`**Authorized queues for \`${binding.project}\`**`];
+  for (const item of queues) {
+    const pending =
+      counts && typeof counts[item.queue_name] === 'number' ? String(counts[item.queue_name]) : 'desconocido';
+    const restrictions = normalizeBindings(item.project_bindings)
+      .filter((b) => b.project === binding.project)
+      .map((b) => b.roles.join('/'))
+      .join(', ');
+    const operational =
+      counts && typeof counts[item.queue_name] === 'number'
+        ? item.workers_available > 0
+          ? 'available'
+          : 'no available workers'
+        : 'desconocido';
+    lines.push(
+      [
+        `\n**\`${item.queue_name}\`** — ${queueOperationalDescription(item.present_in_catalog, item.enabled)}`,
+        `- Operational state: ${operational}`,
+        `- Description: ${item.description || 'not specified'}`,
+        `- Hardware requirements: ${formatHardwareRequirements(item.hardware_requirements)}`,
+        `- Eligible and available workers: ${item.workers_available}`,
+        `- Pending tasks: ${pending}`,
+        `- Access restrictions: project \`${binding.project}\` roles \`${restrictions || 'none'}\``,
+      ].join('\n'),
+    );
+  }
+  return ephemeral(lines.join('\n'));
+}
+
 async function handleRunCommand(
   actor: ActorContext,
   interaction: DiscordInteraction,
@@ -648,6 +709,7 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
       '`/ventero status run:V-1042` — PR run status',
       '`/ventero cancel run:V-1042` — cancel a PR run (requester or operator)',
       '`/ventero rerun run:V-1042` — deliberate rerun after confirmation',
+      '`/ventero queues` — ClearML queues authorized for you in this channel project',
     ];
     return ephemeral(lines.join('\n'));
   }
@@ -702,6 +764,7 @@ export async function handleCommand(interaction: DiscordInteraction, actor: Acto
     }
     return ephemeral(previewSummary(preview, project));
   }
+  if (name === 'queues') return handleQueuesCommand(actor);
   if (name === 'run') return handleRunCommand(actor, interaction, options, deps);
   if (name === 'status' && options.run) return handleRunStatus(actor, options.run);
   if (name === 'cancel' && options.run) return handleRunCancel(actor, interaction, options.run, deps);

@@ -50,6 +50,7 @@ export const MANAGED_COMMANDS: CommandDefinition[] = [
         ],
       },
       { type: OPTION_TYPE.subcommand, name: 'help', description: 'Show available Ventero commands.' },
+      { type: OPTION_TYPE.subcommand, name: 'queues', description: 'List ClearML queues authorized for you in this channel project.' },
       {
         type: OPTION_TYPE.subcommand,
         name: 'jobs',

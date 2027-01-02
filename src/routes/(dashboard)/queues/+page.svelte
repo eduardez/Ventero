@@ -43,7 +43,59 @@
 
   function reconcile() {
     queryClient.invalidateQueries({ queryKey: ['queue'] });
+    queryClient.invalidateQueries({ queryKey: ['queues-catalog'] });
     toast('Queue state refreshed', 'info');
+  }
+
+  interface QueuePolicy {
+    queue_name: string;
+    enabled: boolean;
+    description: string;
+    hardware_requirements: Record<string, unknown>;
+    project_bindings: Array<{ project: string; roles: string[] }>;
+    present_in_catalog: boolean;
+    stale_at: string | null;
+    state: 'CONNECTED' | 'STALE' | 'DISABLED';
+    workers_total: number;
+    workers_available: number;
+    gpu_devices: number;
+    gpu_total_gb: number;
+    pending_tasks: number | null;
+  }
+
+  const catalogQuery = createQuery(() => ({
+    queryKey: ['queues-catalog'],
+    queryFn: () => api<{ queues: QueuePolicy[] }>('/api/v1/queues'),
+    refetchInterval: 15_000,
+  }));
+  const catalogQueues = $derived(asArray<QueuePolicy>(catalogQuery.data, 'queues'));
+
+  const bindingMutation = createMutation(() => ({
+    mutationFn: ({ name, body }: { name: string; body: Record<string, unknown> }) =>
+      api(`/api/v1/queues/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(body) }),
+    onSuccess: () => {
+      toast('Queue policy updated', 'success');
+      queryClient.invalidateQueries({ queryKey: ['queues-catalog'] });
+    },
+    onError: (err) => toast(`Queue policy update failed: ${String(err)}`, 'error'),
+  }));
+
+  let bindingDrafts = $state<Record<string, string>>({});
+  function bindingsJson(item: QueuePolicy): string {
+    return bindingDrafts[item.queue_name] ?? JSON.stringify(item.project_bindings ?? []);
+  }
+  function saveBindings(item: QueuePolicy) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(bindingsJson(item));
+    } catch {
+      toast('Bindings must be valid JSON: [{ project, roles: [...] }]', 'error');
+      return;
+    }
+    bindingMutation.mutate({ name: item.queue_name, body: { project_bindings: parsed } });
+  }
+  function toggleEnabled(item: QueuePolicy) {
+    bindingMutation.mutate({ name: item.queue_name, body: { enabled: !item.enabled } });
   }
 </script>
 
@@ -81,6 +133,65 @@
             <td><Badge tone={reservation.active === false ? 'muted' : 'success'} dot>{reservation.active === false ? 'inactive' : 'active'}</Badge></td>
             <td class="text-xs text-muted-foreground">{reservation.expires_at ? new Date(reservation.expires_at).toLocaleString() : '—'}</td>
             <td class="text-xs text-muted-foreground">{reservation.created_at ? new Date(reservation.created_at).toLocaleString() : '—'}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </Table>
+  {/if}
+</section>
+
+<section>
+  <h2 class="mb-3 font-display text-sm font-semibold">ClearML queue catalog</h2>
+  <p class="mb-3 text-sm text-muted-foreground">Authorization metadata only. Ventero never creates, deletes or substitutes ClearML queues; ClearML remains the only scheduler and catalog source of truth.</p>
+  {#if catalogQuery.isError}
+    <div class="banner banner--danger" role="alert">Failed to load queue catalog: {String(catalogQuery.error)}</div>
+  {:else if catalogQuery.isPending}
+    <div class="surface-card h-32 animate-pulse"></div>
+  {:else if catalogQueues.length === 0}
+    <div class="surface-card">
+      <Empty title="No queues in catalog" description="Queues appear after ClearML worker discovery sync; all new rows default disabled." icon="queues" />
+    </div>
+  {:else}
+    <Table>
+      <thead>
+        <tr>
+          <th>Queue</th>
+          <th>State</th>
+          <th>Description</th>
+          <th>Hardware requirements</th>
+          <th>Workers</th>
+          <th>Pending</th>
+          <th>GPU capacity (dedup)</th>
+          <th>Project / role bindings (JSON)</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each catalogQueues as item (item.queue_name)}
+          <tr>
+            <td class="font-mono text-xs">{item.queue_name}</td>
+            <td>
+              <Badge tone={item.state === 'CONNECTED' ? 'success' : item.state === 'STALE' ? 'warning' : 'muted'} dot>{item.state}</Badge>
+            </td>
+            <td class="text-xs">{item.description || '—'}</td>
+            <td class="max-w-48 truncate font-mono text-xs text-muted-foreground">{JSON.stringify(item.hardware_requirements ?? {})}</td>
+            <td class="tabular-nums text-xs">{item.workers_available}/{item.workers_total} available</td>
+            <td class="tabular-nums text-xs">{item.pending_tasks ?? '—'}</td>
+            <td class="tabular-nums text-xs">{item.gpu_devices} GPU · {item.gpu_total_gb} GB</td>
+            <td>
+              <Input
+                label="Bindings JSON"
+                bind:value={() => bindingDrafts[item.queue_name] ?? JSON.stringify(item.project_bindings ?? []), (v) => (bindingDrafts[item.queue_name] = v)}
+              />
+              <div class="mt-1 flex gap-1">
+                <Button variant="ghost" size="sm" disabled={bindingMutation.isPending} onclick={() => saveBindings(item)}>Save bindings</Button>
+              </div>
+            </td>
+            <td class="flex justify-end gap-1">
+              <Button variant={item.enabled ? 'outline' : 'default'} size="sm" disabled={bindingMutation.isPending} onclick={() => toggleEnabled(item)}>
+                {item.enabled ? 'Disable' : 'Enable'}
+              </Button>
+            </td>
           </tr>
         {/each}
       </tbody>
