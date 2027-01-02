@@ -3,6 +3,16 @@
 Format: one entry per relevant change. Operational details live in `docs/` and
 `devlog/`.
 
+## [0.1.0] - 2027-01-02
+
+First release: RFC 9421 node authentication (ECDSA P-256, atomic nonces),
+separated node/GPU identity with reconciliation and dry-run audit, Helm chart
+with migration hooks and example values, PR-driven ClearML dispatch, admin
+allowlist `VENTERO_ADMIN_DISCORD_IDS`, researcher-declarative queue selection
+(`.ventero/queue.yaml`, `/ventero queues`), WebUI Integrations with
+versioned/audited/encrypted PostgreSQL config, training-log delivery to
+Discord threads and GitHub run comments, and the `node-e2e` CI suite.
+
 ## [Unreleased]
 
 ### CI/CD, release pipeline and supply chain (02/01/2027)
