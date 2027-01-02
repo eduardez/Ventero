@@ -11,7 +11,7 @@
 
 import { error } from "@sveltejs/kit";
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { db } from "$lib/server/db";
 import {
   enrollSessions,
@@ -21,16 +21,11 @@ import {
 } from "$lib/db/schema";
 import { canTransitionWorker, type WorkerState } from "$lib/schemas/domain";
 import {
-  CaError,
-  caFingerprint,
-  certFingerprint,
-  certKeyFingerprint,
-  csrKeyFingerprint,
-  loadCaMaterial,
+  keyFingerprintFromPem,
   normalizeFingerprint,
-  signCsr,
-  type SignedCert,
-} from "./ca";
+  spkiDerFromPem,
+} from "./signature";
+import { KEY_OVERLAP_MS } from "./auth";
 
 export const ENROLL_TTL_MS = 10 * 60 * 1000;
 export const ENROLL_RATE_LIMIT = { max: 5, windowMs: 60_000 };
@@ -41,8 +36,7 @@ export const HEARTBEAT_RATE_LIMIT = { max: 6, windowMs: 60_000 };
 export const HEARTBEAT_MAX_BYTES = 8 * 1024;
 export const INVENTORY_MAX_BYTES = 16 * 1024;
 export const INVENTORY_MAX_ACCELERATORS = 16;
-export const NODE_CERT_DAYS = 30;
-export const RENEW_OVERLAP_MS = 7 * 24 * 60 * 60 * 1000;
+export const ROTATE_OVERLAP_MS = KEY_OVERLAP_MS;
 
 const HOSTNAME_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 
@@ -319,69 +313,49 @@ export async function listPendingEnrollments() {
     }));
 }
 
-function mapCaError(e: unknown): never {
-  if (e instanceof CaError) {
-    if (e.code === "not_configured") throw error(503, e.message);
-    throw error(422, e.message);
+/** Validate a P-256 SPKI PEM and return { pem, fingerprint }, or throw 422. */
+export function parsePublicKeyPem(value: unknown): { pem: string; fingerprint: string } {
+  if (typeof value !== "string" || value.length > 4096) {
+    throw error(422, "public_key_pem must be a P-256 SPKI PEM");
   }
-  throw e;
+  const pem = value.trim();
+  const der = spkiDerFromPem(pem);
+  if (!der) throw error(422, "public_key_pem must be a P-256 SPKI PEM");
+  return { pem, fingerprint: keyFingerprintFromPem(pem)! };
 }
 
 /**
- * Issue the node certificate for an approved enrollment session, consuming the
- * code transactionally (single use). The CSR's public key must match the
- * key_fingerprint registered at `enroll/start`.
+ * Activate an approved enrollment: proof-of-possession signature (verified by
+ * the route against public_key_pem, keyid == session.key_fingerprint) is
+ * complete; consume the single-use code transactionally, persist the key-based
+ * credential, and make the worker AVAILABLE.
  */
-export async function issueEnrollmentCert(code: string, csrPem: string) {
-  if (
-    typeof csrPem !== "string" ||
-    !csrPem.includes("BEGIN CERTIFICATE REQUEST") ||
-    csrPem.length > 16_384
-  ) {
-    throw error(422, "csr_pem must be a PEM certificate request");
-  }
-  let material;
-  try {
-    material = loadCaMaterial();
-  } catch (e) {
-    mapCaError(e);
-  }
+export async function activateEnrollment(
+  code: string,
+  publicKeyPem: string,
+  providedFingerprint: string,
+) {
   const now = new Date();
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(enrollSessions)
+      .where(eq(enrollSessions.code, code))
+      .limit(1)
+      .for("update");
+    if (!row) throw error(404, "unknown enrollment code");
+    if (row.consumed_at) throw error(409, "enrollment code already consumed");
+    if (!row.approved_at || !row.worker_id)
+      throw error(409, "enrollment not approved");
+    if (row.expires_at.getTime() <= now.getTime())
+      throw error(410, "enrollment expired");
+    if (row.key_fingerprint !== providedFingerprint) {
+      throw error(
+        422,
+        "public key fingerprint does not match the enrollment key_fingerprint",
+      );
+    }
 
-  const [row] = await db
-    .select()
-    .from(enrollSessions)
-    .where(eq(enrollSessions.code, code))
-    .limit(1);
-  if (!row) throw error(404, "unknown enrollment code");
-  if (row.consumed_at) throw error(409, "enrollment code already consumed");
-  if (!row.approved_at || !row.worker_id)
-    throw error(409, "enrollment not approved");
-  if (row.expires_at.getTime() <= now.getTime())
-    throw error(410, "enrollment expired");
-
-  let csrFp: string;
-  try {
-    csrFp = csrKeyFingerprint(csrPem);
-  } catch {
-    throw error(422, "CSR public key cannot be parsed");
-  }
-  if (csrFp !== row.key_fingerprint) {
-    throw error(
-      422,
-      "CSR public key does not match the enrollment key_fingerprint",
-    );
-  }
-
-  // Sign before consuming the single-use code so a CA failure never burns it.
-  let signed: SignedCert;
-  try {
-    signed = signCsr(csrPem, material, NODE_CERT_DAYS);
-  } catch (e) {
-    mapCaError(e);
-  }
-
-  const session = await db.transaction(async (tx) => {
     const consumed = await tx
       .update(enrollSessions)
       .set({ consumed_at: now })
@@ -395,9 +369,8 @@ export async function issueEnrollmentCert(code: string, csrPem: string) {
     const workerId = consumed[0].worker_id;
     await tx.insert(nodeCredentials).values({
       worker_id: workerId,
-      cert_fingerprint: signed.fingerprint,
-      cert_pem: signed.certPem,
-      expires_at: signed.expiresAt,
+      key_fingerprint: providedFingerprint,
+      public_key_pem: publicKeyPem,
     });
     const [worker] = await tx
       .select({ state: workers.state })
@@ -418,99 +391,74 @@ export async function issueEnrollmentCert(code: string, csrPem: string) {
         .set({ enrolled_at: now, updated_at: now })
         .where(eq(workers.id, workerId));
     }
-    return workerId;
+    return {
+      worker_id: workerId,
+      key_fingerprint: providedFingerprint,
+      activated_at: now.toISOString(),
+    };
   });
-
-  return {
-    cert_pem: signed.certPem,
-    ca_pem: signed.caPem,
-    cert_fingerprint: signed.fingerprint,
-    cert_key_fingerprint: certKeyFingerprint(signed.certPem),
-    expires_at: signed.expiresAt.toISOString(),
-    worker_id: session,
-  };
 }
 
-/** Renew a node certificate (mTLS): same public key, old cert overlapping 7 days. */
-export async function renewNodeCert(
+/**
+ * Rotate a node key: signed with the old key (verified by the route). Insert
+ * the new credential bound to the same worker; mark old non-revoked keys
+ * superseded with a 7-day overlap (auth rejects them after the window).
+ */
+export async function rotateNodeKey(
   workerId: string,
   currentCredId: string,
-  csrPem: string,
+  newPublicKeyPem: string,
+  newFingerprint: string,
 ) {
-  if (
-    typeof csrPem !== "string" ||
-    !csrPem.includes("BEGIN CERTIFICATE REQUEST") ||
-    csrPem.length > 16_384
-  ) {
-    throw error(422, "csr_pem must be a PEM certificate request");
-  }
-  let material;
-  try {
-    material = loadCaMaterial();
-  } catch (e) {
-    mapCaError(e);
-  }
+  const now = new Date();
+  const overlapUntil = new Date(now.getTime() + ROTATE_OVERLAP_MS);
   const [current] = await db
     .select()
     .from(nodeCredentials)
     .where(eq(nodeCredentials.id, currentCredId))
     .limit(1);
-  if (!current || current.worker_id !== workerId)
-    throw error(403, "certificate does not belong to this node");
-  let requestedKeyFp: string;
-  try {
-    requestedKeyFp = csrKeyFingerprint(csrPem);
-  } catch {
-    throw error(422, "CSR public key cannot be parsed");
+  if (!current || current.worker_id !== workerId) {
+    throw error(403, "key does not belong to this node");
   }
-  const currentKeyFp = certKeyFingerprint(current.cert_pem);
-  if (requestedKeyFp !== currentKeyFp) {
-    throw error(422, "renewal CSR must use the current certificate key");
+  if (newFingerprint === current.key_fingerprint) {
+    throw error(422, "new key must differ from the current key");
   }
-  let signed: SignedCert;
-  try {
-    signed = signCsr(csrPem, material, NODE_CERT_DAYS);
-  } catch (e) {
-    mapCaError(e);
-  }
-  const now = new Date();
-  const overlapUntil = new Date(now.getTime() + RENEW_OVERLAP_MS);
+  const [existing] = await db
+    .select({ id: nodeCredentials.id })
+    .from(nodeCredentials)
+    .where(eq(nodeCredentials.key_fingerprint, newFingerprint))
+    .limit(1);
+  if (existing) throw error(409, "new key is already registered");
+
   await db.transaction(async (tx) => {
     await tx.insert(nodeCredentials).values({
       worker_id: workerId,
-      cert_fingerprint: signed.fingerprint,
-      cert_pem: signed.certPem,
-      expires_at: signed.expiresAt,
+      key_fingerprint: newFingerprint,
+      public_key_pem: newPublicKeyPem,
     });
-    // Old non-revoked certs expire within the overlap window.
+    // Old key keeps a 7-day overlap from now; auth rejects it once
+    // superseded_at + KEY_OVERLAP_MS <= now.
     await tx
       .update(nodeCredentials)
-      .set({ expires_at: overlapUntil })
-      .where(
-        and(
-          eq(nodeCredentials.worker_id, workerId),
-          isNull(nodeCredentials.revoked_at),
-          ne(nodeCredentials.id, current.id),
-          sql`${nodeCredentials.expires_at} > ${overlapUntil}`,
-        ),
-      );
+      .set({ superseded_at: now })
+      .where(eq(nodeCredentials.id, currentCredId));
   });
   return {
-    cert_pem: signed.certPem,
-    ca_pem: signed.caPem,
-    cert_fingerprint: signed.fingerprint,
-    expires_at: signed.expiresAt.toISOString(),
+    key_fingerprint: newFingerprint,
+    supersedes: current.key_fingerprint,
+    overlap_until: overlapUntil.toISOString(),
+    worker_id: workerId,
   };
 }
 
-/** Revoke the certificate used for the auth request (self-revoke on compromise). */
-export async function revokeCredential(certFingerprintHex: string) {
+/** Revoke a key credential (self-revoke or admin). */
+export async function revokeCredential(keyFingerprintHex: string) {
   const [updated] = await db
     .update(nodeCredentials)
     .set({ revoked_at: new Date() })
     .where(
       and(
-        eq(nodeCredentials.cert_fingerprint, certFingerprintHex),
+        eq(nodeCredentials.key_fingerprint, keyFingerprintHex),
         isNull(nodeCredentials.revoked_at),
       ),
     )
@@ -717,17 +665,3 @@ export async function reconcileNode(workerId: string) {
   };
 }
 
-/** Describe CA availability for tests/ops without exposing key material. */
-export function caStatus(): {
-  configured: boolean;
-  fingerprint: string | null;
-} {
-  try {
-    const material = loadCaMaterial();
-    return { configured: true, fingerprint: caFingerprint(material) };
-  } catch {
-    return { configured: false, fingerprint: null };
-  }
-}
-
-export { certFingerprint };

@@ -1,24 +1,26 @@
 /**
  * File: src/routes/api/v1/attempts/[id]/artifacts/+server.ts
- * Purpose: mTLS node artifact metadata upload (inline base64 bounded to 64 KiB,
- *          or an external URI); recorded under the attempt's job and queued in
- *          the outbox for ClearML sync.
+ * Purpose: RFC 9421 signed node artifact metadata upload (inline base64 bounded
+ *          to 64 KiB, or an external URI); recorded under the attempt's job and
+ *          queued in the outbox for ClearML sync.
  * Backlinks: src/lib/server/attempts/telemetry.ts
- * Last: 2025-12-31
  */
 
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { requireNodeCert } from '$lib/server/nodes/auth';
+import { requireNodeSignature } from '$lib/server/nodes/auth';
 import { jobIdForAttempt, parseArtifact, recordArtifact } from '$lib/server/attempts/telemetry';
 import { createUploadGrant } from '$lib/server/attempts/uploads';
 
+// Inline base64 of 64 KiB is ~88 KiB plus metadata; cap raw request at 96 KiB.
+const MAX_BODY_BYTES = 96 * 1024;
+
 export const POST: RequestHandler = async (event) => {
-  const node = await requireNodeCert(event);
+  const { node, body: raw } = await requireNodeSignature(event, { maxBodyBytes: MAX_BODY_BYTES });
   const jobId = await jobIdForAttempt(node.workerId, event.params.id);
   let body: unknown;
   try {
-    body = await event.request.json();
+    body = JSON.parse(raw || '{}');
   } catch {
     throw error(400, 'request body must be valid JSON');
   }
