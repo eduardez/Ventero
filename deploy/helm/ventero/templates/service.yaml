@@ -1,0 +1,20 @@
+# File: deploy/helm/ventero/templates/service.yaml
+# Purpose: ClusterIP Service for ventero HTTP.
+# Backlinks: templates/deployment.yaml, templates/servicemonitor.yaml
+# Last: 2027-01-02
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ventero.fullname" . }}
+  namespace: {{ include "ventero.namespace" . }}
+  labels:
+    {{- include "ventero.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+  selector:
+    {{- include "ventero.selectorLabels" . | nindent 4 }}

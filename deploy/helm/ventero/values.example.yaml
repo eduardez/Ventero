@@ -1,8 +1,8 @@
-# File: deploy/helm/cervantes-compute/values.example.yaml
-# Purpose: Complete production values template for cervantes-compute.
+# File: deploy/helm/ventero/values.example.yaml
+# Purpose: Complete production values template for ventero.
 #          Placeholders only — never commit real secrets.
 # Usage:
-#   helm install ventero deploy/helm/cervantes-compute \
+#   helm install ventero deploy/helm/ventero \
 #     -n ventero --create-namespace -f my-values.yaml
 # Backlinks: values.yaml, templates/*
 # Last: 2027-01-02
@@ -15,7 +15,7 @@ namespace:
   create: true
 
 image:
-  repository: ghcr.io/eduardez/cervantes-compute
+  repository: ghcr.io/eduardez/ventero
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
@@ -37,12 +37,12 @@ serviceMonitor:
   labels: {}
 
 postgres:
-  host: cervantes-compute-postgres
+  host: ventero-postgres
   port: 5432
   database: ventero
   username: ventero
   # Pre-created Secret with key `password` (see postgres.passwordKey).
-  existingSecret: cervantes-compute-db
+  existingSecret: ventero-db
   passwordKey: password
 
 migrations:
@@ -73,15 +73,15 @@ env:
   DISCORD_SUBMISSIONS_ENABLED: "false"
   DISCORD_ALLOWED_CHANNEL_IDS: ""
   CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8008"
-  CLEARML_PROJECT: cervantes-compute
+  CLEARML_PROJECT: ventero
   CLEARML_TRUSTED_QUEUE: ""
   GITHUB_API_HOST: "https://api.github.com"
   ARTIFACT_DIR: "/var/lib/ventero/artifacts"
 
 secrets:
-  # Pre-created Secret `cervantes-compute-secrets` (see README) holding all keys
+  # Pre-created Secret `ventero-secrets` (see README) holding all keys
   # listed below. Keep create=false in Git; set values only via secure CI.
-  existingSecret: cervantes-compute-secrets
+  existingSecret: ventero-secrets
   create: false
   # Provide values here only in a private values file excluded from Git when
   # secrets.create=true. Required Secret keys in existingSecret otherwise:
@@ -113,7 +113,7 @@ secrets:
 githubApp:
   # Pre-created Secret with the GitHub App private key. Mounted read-only at
   # githubApp.mountPath; GITHUB_APP_PRIVATE_KEY_PATH points to envTarget.
-  existingSecret: cervantes-compute-github-app
+  existingSecret: ventero-github-app
   key: app-private-key.pem
   create: false
   privateKey: ""
@@ -188,7 +188,7 @@ networkPolicy:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: cervantes-compute-postgres
+              app.kubernetes.io/name: ventero-postgres
       ports:
         - protocol: TCP
           port: 5432
@@ -212,6 +212,6 @@ nodes:
   host: ""
   ingressClassName: ""
   tlsSecretName: ""
-  caExistingSecret: cervantes-compute-node-ca
+  caExistingSecret: ventero-node-ca
   caKeyField: ca.key
   caCertField: ca.crt

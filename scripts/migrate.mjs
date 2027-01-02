@@ -3,7 +3,7 @@
  * Purpose: Apply Drizzle SQL migrations at deploy time using runtime-only
  *          dependencies (drizzle-orm + pg). Used by the Helm migration Job;
  *          local `bun run db:migrate` (drizzle-kit) remains unchanged.
- * Backlinks: Dockerfile, deploy/helm/cervantes-compute/templates/migration-job.yaml
+ * Backlinks: Dockerfile, deploy/helm/ventero/templates/migration-job.yaml
  * Last: 2027-01-02
  */
 

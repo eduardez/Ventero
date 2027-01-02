@@ -93,7 +93,7 @@ export async function resolveClearMlTargets(
 ): Promise<{ project: string; trustedQueue: string }> {
   const { config } = await runtimeClearMlConfig();
   return {
-    project: (config.project || env.CLEARML_PROJECT || 'cervantes-compute').trim(),
+    project: (config.project || env.CLEARML_PROJECT || 'ventero').trim(),
     trustedQueue: (config.trustedQueue || env.CLEARML_TRUSTED_QUEUE || '').trim(),
   };
 }

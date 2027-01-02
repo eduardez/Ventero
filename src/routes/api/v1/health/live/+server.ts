@@ -11,7 +11,7 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async () => {
   return json({
     status: 'ok',
-    service: 'cervantes-compute',
+    service: 'ventero',
     time: new Date().toISOString(),
   });
 };

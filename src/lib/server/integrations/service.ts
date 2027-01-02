@@ -757,7 +757,7 @@ export async function migrateLegacyIntegrations(
       .filter((q) => q.queue.length > 0);
     const config = validateConfig('clearml', {
       baseUrl: env.CLEARML_API_HOST?.trim() || '',
-      project: env.CLEARML_PROJECT?.trim() || 'cervantes-compute',
+      project: env.CLEARML_PROJECT?.trim() || 'ventero',
       trustedQueue: env.CLEARML_TRUSTED_QUEUE?.trim() || '',
       queueProfiles,
     });

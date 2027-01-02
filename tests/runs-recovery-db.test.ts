@@ -62,7 +62,7 @@ beforeAll(async () => {
   process.env.CLEARML_API_HOST = `http://127.0.0.1:${port}`;
   process.env.CLEARML_API_ACCESS_KEY = 'stub-access';
   process.env.CLEARML_API_SECRET_KEY = 'stub-secret';
-  process.env.CLEARML_PROJECT = 'cervantes-compute';
+  process.env.CLEARML_PROJECT = 'ventero';
 });
 
 afterAll(async () => {

@@ -1,4 +1,4 @@
-# AGENTS.md - Ventero (cervantes-compute)
+# AGENTS.md - Ventero (ventero)
 
 Conventions for agents working in this repository.
 

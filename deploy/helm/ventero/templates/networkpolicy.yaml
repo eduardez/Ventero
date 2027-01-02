@@ -1,4 +1,4 @@
-# File: deploy/helm/cervantes-compute/templates/networkpolicy.yaml
+# File: deploy/helm/ventero/templates/networkpolicy.yaml
 # Purpose: Restrict ingress to Cloudflare Tunnel connector, ingress-nginx and
 #          monitoring; egress to DNS, PostgreSQL, ClearML, and HTTPS (GitHub/Discord).
 # Backlinks: values.yaml (networkPolicy), templates/deployment.yaml
@@ -7,14 +7,14 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "cervantes-compute.selectorLabels" . | nindent 6 }}
+      {{- include "ventero.selectorLabels" . | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress

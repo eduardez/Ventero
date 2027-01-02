@@ -1,25 +1,25 @@
-# File: deploy/helm/cervantes-compute/templates/deployment.yaml
+# File: deploy/helm/ventero/templates/deployment.yaml
 # Purpose: Stateless Ventero app deployment with hardened pod security.
 # Backlinks: templates/configmap.yaml, templates/service.yaml, templates/secret.yaml
 # Last: 2027-01-02
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "cervantes-compute.selectorLabels" . | nindent 6 }}
+      {{- include "ventero.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "cervantes-compute.selectorLabels" . | nindent 8 }}
+        {{- include "ventero.selectorLabels" . | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "cervantes-compute.fullname" . }}
+      serviceAccountName: {{ include "ventero.fullname" . }}
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -37,9 +37,9 @@ spec:
               protocol: TCP
           envFrom:
             - configMapRef:
-                name: {{ include "cervantes-compute.fullname" . }}-config
+                name: {{ include "ventero.fullname" . }}-config
           env:
-            {{- include "cervantes-compute.databaseEnv" . | nindent 12 }}
+            {{- include "ventero.databaseEnv" . | nindent 12 }}
             - name: SECRET_KEY
               valueFrom:
                 secretKeyRef:
@@ -136,13 +136,13 @@ spec:
             - name: MARITORNES_CA_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.nodes.caExistingSecret | default "cervantes-compute-node-ca" }}
+                  name: {{ .Values.nodes.caExistingSecret | default "ventero-node-ca" }}
                   key: {{ .Values.nodes.caKeyField | default "ca.key" }}
                   optional: true
             - name: MARITORNES_CA_CERT
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.nodes.caExistingSecret | default "cervantes-compute-node-ca" }}
+                  name: {{ .Values.nodes.caExistingSecret | default "ventero-node-ca" }}
                   key: {{ .Values.nodes.caCertField | default "ca.crt" }}
                   optional: true
           livenessProbe:
@@ -174,7 +174,7 @@ spec:
           emptyDir: {}
         - name: artifacts
           persistentVolumeClaim:
-            claimName: {{ include "cervantes-compute.artifactsClaim" . }}
+            claimName: {{ include "ventero.artifactsClaim" . }}
         - name: github-app
           secret:
             secretName: {{ .Values.githubApp.existingSecret }}

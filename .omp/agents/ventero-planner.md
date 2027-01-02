@@ -1,6 +1,6 @@
 ---
 name: ventero-planner
-description: Read-only planner for Ventero (cervantes-compute SvelteKit console). Produces a file-level plan, invariants, risks, and checks before edits.
+description: Read-only planner for Ventero (ventero SvelteKit console). Produces a file-level plan, invariants, risks, and checks before edits.
 ---
 
 # ventero-planner

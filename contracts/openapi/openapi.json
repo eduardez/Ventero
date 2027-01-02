@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Ventero (cervantes-compute) API",
+    "title": "Ventero (ventero) API",
     "version": "0.1.0",
     "description": "Control plane API for CervantesLabs contributed-GPU jobs. PostgreSQL is the source of truth; ClearML is the execution backend (or explicit development simulation)."
   },

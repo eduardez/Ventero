@@ -1,4 +1,4 @@
-# Security - Ventero (cervantes-compute)
+# Security - Ventero (ventero)
 
 ## Reporting
 

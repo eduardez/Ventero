@@ -1,5 +1,5 @@
-# File: deploy/helm/cervantes-compute/values.yaml
-# Purpose: Default values for cervantes-compute chart (offline preparation; no real secrets).
+# File: deploy/helm/ventero/values.yaml
+# Purpose: Default values for ventero chart (offline preparation; no real secrets).
 # Backlinks: values.example.yaml, templates/*
 # Last: 2027-01-02
 
@@ -12,7 +12,7 @@ namespace:
   create: true
 
 image:
-  repository: ghcr.io/eduardez/cervantes-compute
+  repository: ghcr.io/eduardez/ventero
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
@@ -35,11 +35,11 @@ serviceMonitor:
   labels: {}
 
 postgres:
-  host: cervantes-compute-postgres
+  host: ventero-postgres
   port: 5432
   database: ventero
   username: ventero
-  existingSecret: cervantes-compute-db
+  existingSecret: ventero-db
   passwordKey: password
 
 migrations:
@@ -73,13 +73,13 @@ env:
   DISCORD_SUBMISSIONS_ENABLED: "false"
   DISCORD_ALLOWED_CHANNEL_IDS: ""
   CLEARML_API_HOST: "http://clearml-apiserver.clearml.svc.cluster.local:8008"
-  CLEARML_PROJECT: cervantes-compute
+  CLEARML_PROJECT: ventero
   CLEARML_TRUSTED_QUEUE: ""
   GITHUB_API_HOST: "https://api.github.com"
   ARTIFACT_DIR: "/var/lib/ventero/artifacts"
 
 secrets:
-  existingSecret: cervantes-compute-secrets
+  existingSecret: ventero-secrets
   # If true, deploy the Secret template from secrets.values (required keys below).
   create: false
   # Map of env var name -> value. Placeholders only; never commit real secrets.
@@ -105,7 +105,7 @@ secrets:
 githubApp:
   # Existing Secret with the GitHub App private key PEM (writable=false), or
   # populate githubApp.privateKey when githubApp.create=true.
-  existingSecret: cervantes-compute-github-app
+  existingSecret: ventero-github-app
   key: app-private-key.pem
   create: false
   privateKey: ""
@@ -182,7 +182,7 @@ networkPolicy:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: cervantes-compute-postgres
+              app.kubernetes.io/name: ventero-postgres
       ports:
         - protocol: TCP
           port: 5432
@@ -214,6 +214,6 @@ nodes:
   ingressClassName: ""
   tlsSecretName: ""
   # Internal node CA material for certificate issuance (supplied externally).
-  caExistingSecret: cervantes-compute-node-ca
+  caExistingSecret: ventero-node-ca
   caKeyField: ca.key
   caCertField: ca.crt

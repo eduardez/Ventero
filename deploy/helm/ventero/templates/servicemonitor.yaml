@@ -1,4 +1,4 @@
-# File: deploy/helm/cervantes-compute/templates/servicemonitor.yaml
+# File: deploy/helm/ventero/templates/servicemonitor.yaml
 # Purpose: Optional Prometheus Operator ServiceMonitor. Disabled by default:
 #          no Prometheus /metrics route exists. If enabled, probes the
 #          readiness endpoint (/api/v1/health/ready, JSON) and should be
@@ -9,17 +9,17 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
     {{- with .Values.serviceMonitor.labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   selector:
     matchLabels:
-      {{- include "cervantes-compute.selectorLabels" . | nindent 6 }}
+      {{- include "ventero.selectorLabels" . | nindent 6 }}
   endpoints:
     - port: http
       path: {{ .Values.serviceMonitor.path }}

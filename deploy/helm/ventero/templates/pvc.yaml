@@ -1,4 +1,4 @@
-# File: deploy/helm/cervantes-compute/templates/pvc.yaml
+# File: deploy/helm/ventero/templates/pvc.yaml
 # Purpose: Persistent volume for ARTIFACT_DIR when no existingClaim is set.
 # Backlinks: templates/deployment.yaml, values.yaml (artifacts)
 # Last: 2027-01-02
@@ -6,10 +6,10 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}-artifacts
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}-artifacts
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
 spec:
   accessModes:
     - ReadWriteOnce

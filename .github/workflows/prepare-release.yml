@@ -64,7 +64,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add package.json deploy/helm/cervantes-compute/Chart.yaml CHANGELOG.md
+          git add package.json deploy/helm/ventero/Chart.yaml CHANGELOG.md
           git commit -m "chore(release): v${VERSION}"
           git push origin "$branch"
           gh pr create --base main --head "$branch" \

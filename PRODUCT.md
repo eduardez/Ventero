@@ -12,7 +12,7 @@ CervantesLabs members running ML experiments on GPUs contributed to the pool, pl
 
 ## Product Purpose
 
-Ventero (`cervantes-compute`) is the operator surface over the job lifecycle: submit → validate → review → dispatch → monitor → audit, against a ClearML execution backend. PostgreSQL is the source of truth; ClearML is the execution backend and never the record.
+Ventero (`ventero`) is the operator surface over the job lifecycle: submit → validate → review → dispatch → monitor → audit, against a ClearML execution backend. PostgreSQL is the source of truth; ClearML is the execution backend and never the record.
 
 Success: the operator can see, without guessing, which workers are available, which jobs are waiting, running, done, or blocked, and can advance or stop a job through the server-side state machine.
 
@@ -44,7 +44,7 @@ Confirmed:
 
 ## Brand Commitments
 
-- Name: **Ventero** (product), `cervantes-compute` (internal platform name).
+- Name: **Ventero** (product), `ventero` (internal platform name).
 - Voice: operator English. Controls name the next state or exact action.
 - Tone: a calm, focused operator console, not a generic admin shell.
 - Visual system: the iOS 26 Liquid Glass contract — flat near-black canvas, neutral hairline glass surfaces, softened System Blue accent, rounded Figtree Variable + JetBrains Mono, rounded Phosphor-bold icons embedded as `currentColor` glyphs, semantic oklch state colors, `:root` dark with an `.light` iOS light mode, an SVG pot-mark favicon (`static/favicon.svg`) with 🍲 shown beside the rail and login titles, CSS `.nav-tip` tooltips, and a collapsed rail that pins its toggle at the footer.

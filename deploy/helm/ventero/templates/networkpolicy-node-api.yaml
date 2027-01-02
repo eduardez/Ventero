@@ -1,4 +1,4 @@
-# File: deploy/helm/cervantes-compute/templates/networkpolicy-node-api.yaml
+# File: deploy/helm/ventero/templates/networkpolicy-node-api.yaml
 # Purpose: Restrict ingress for the dedicated node API host to the Cloudflare
 #          Tunnel connector namespace (cervantes-ingress). Node auth is RFC 9421
 #          HTTP Message Signatures over HTTPS through the tunnel; no origin mTLS
@@ -9,14 +9,14 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}-nodes
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}-nodes
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "cervantes-compute.selectorLabels" . | nindent 6 }}
+      {{- include "ventero.selectorLabels" . | nindent 6 }}
   policyTypes:
     - Ingress
   ingress:

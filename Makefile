@@ -1,6 +1,6 @@
 # File: Makefile
-# Purpose: Developer entrypoints for Ventero (cervantes-compute SvelteKit app).
-# Backlinks: README.md, Dockerfile, deploy/compose/docker-compose.yml, deploy/helm/cervantes-compute
+# Purpose: Developer entrypoints for Ventero (ventero SvelteKit app).
+# Backlinks: README.md, Dockerfile, deploy/compose/docker-compose.yml, deploy/helm/ventero
 # Last: 2025-12-30
 
 SHELL := /bin/bash
@@ -40,14 +40,14 @@ db\:migrate:
 	bun run db:migrate
 
 docker\:build:
-	docker build -t cervantes-compute:$${TAG:-dev} .
+	docker build -t ventero:$${TAG:-dev} .
 
 docker\:push:
-	@test -n "$${IMAGE:-}" || { echo "IMAGE is required (e.g. ghcr.io/eduardez/cervantes-compute:0.1.0)"; exit 1; }
+	@test -n "$${IMAGE:-}" || { echo "IMAGE is required (e.g. ghcr.io/eduardez/ventero:0.1.0)"; exit 1; }
 	docker push "$${IMAGE}"
 
 helm\:lint:
-	helm lint deploy/helm/cervantes-compute
+	helm lint deploy/helm/ventero
 
 helm\:template:
-	helm template cervantes-compute deploy/helm/cervantes-compute
+	helm template ventero deploy/helm/ventero
