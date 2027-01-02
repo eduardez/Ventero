@@ -225,17 +225,30 @@ export const clearmlSync = pgTable('clearml_sync', {
   worker_id: text('worker_id'),
 });
 
-// Node credentials — certificates issued by the internal CA (mTLS identity).
+// Node credentials — RFC 9421 P-256 public keys (keyid = sha256 SPKI DER).
+// Legacy cert_* columns stay nullable for migration compat; pre-existing
+// cert-only rows cannot authenticate and require re-enrollment.
 // Revocation is checked by Ventero on every request (revoked_at), independent
 // of Cloudflare.
 export const nodeCredentials = pgTable('node_credentials', {
   id: uuid('id').primaryKey().defaultRandom(),
   worker_id: uuid('worker_id').notNull(),
-  cert_fingerprint: text('cert_fingerprint').notNull().unique(),
-  cert_pem: text('cert_pem').notNull(),
-  expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
+  cert_fingerprint: text('cert_fingerprint').unique(),
+  cert_pem: text('cert_pem'),
+  public_key_pem: text('public_key_pem'),
+  key_fingerprint: text('key_fingerprint').unique(),
+  expires_at: timestamp('expires_at', { withTimezone: true }),
+  superseded_at: timestamp('superseded_at', { withTimezone: true }),
   revoked_at: timestamp('revoked_at', { withTimezone: true }),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Single-use RFC 9421 request nonces. Atomic consumption via INSERT ... ON
+// CONFLICT DO NOTHING; expired rows are lazily deleted.
+export const nodeRequestNonces = pgTable('node_request_nonces', {
+  nonce: text('nonce').primaryKey(),
+  key_fingerprint: text('key_fingerprint').notNull(),
+  expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
 });
 
 // Enrollment sessions — single-use code, 10 minute lifetime.

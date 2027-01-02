@@ -32,10 +32,10 @@ export const POST: RequestHandler = async (event) => {
     .update(nodeCredentials)
     .set({ revoked_at: new Date() })
     .where(and(eq(nodeCredentials.worker_id, worker.id), isNull(nodeCredentials.revoked_at)))
-    .returning({ id: nodeCredentials.id, cert_fingerprint: nodeCredentials.cert_fingerprint });
+    .returning({ id: nodeCredentials.id });
 
   await recordAudit({
-    event_type: 'node.certificate_revoked',
+    event_type: 'node.key_revoked',
     user_id: session.userId,
     worker_id: worker.id,
     detail: { worker_id: worker.id, revoked: revoked.length },
