@@ -221,7 +221,7 @@ function main() {
   const date = new Date().toISOString().slice(0, 10);
   const section = renderSection(next, conventional, date);
 
-  const chartPath = 'deploy/helm/cervantes-compute/Chart.yaml';
+  const chartPath = 'deploy/helm/ventero/Chart.yaml';
   const changes = [
     ['package.json', pkgText, updatePackageJson(pkgText, next)],
     [chartPath, readFileSync(chartPath, 'utf8'), updateChart(readFileSync(chartPath, 'utf8'), next)],

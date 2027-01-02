@@ -1,4 +1,4 @@
-# Guía de releases — Ventero (cervantes-compute)
+# Guía de releases — Ventero (ventero)
 
 > Publicar no despliega. Ningún workflow de este repositorio ejecuta `kubectl`,
 > `helm install` ni `helm upgrade`. El despliegue sigue siendo una acción manual
@@ -11,7 +11,7 @@ asistida por script:
 
 | Pieza | Papel |
 | --- | --- |
-| `scripts/release-prepare.mjs` (Bun, sin dependencias externas) | Lee los Conventional Commits desde el último tag, calcula el salto (`major`/`minor`/`patch`), actualiza `package.json`, `deploy/helm/cervantes-compute/Chart.yaml` (`version` y `appVersion`) y `CHANGELOG.md`, y crea el commit + tag anotado. |
+| `scripts/release-prepare.mjs` (Bun, sin dependencias externas) | Lee los Conventional Commits desde el último tag, calcula el salto (`major`/`minor`/`patch`), actualiza `package.json`, `deploy/helm/ventero/Chart.yaml` (`version` y `appVersion`) y `CHANGELOG.md`, y crea el commit + tag anotado. |
 | `.github/workflows/prepare-release.yml` (`workflow_dispatch`) | Ejecuta el script con `--no-commit`, publica la rama `release/vX.Y.Z` y abre un PR. No crea tags ni releases. |
 | `.github/workflows/release.yml` (`on: push tags v*`) | Verifica (checks + auditoría), construye y publica la imagen en GHCR, genera SBOM, atestigua procedencia y crea la GitHub Release. |
 | `.github/workflows/ci.yml` | Checks de PR/push, `gitleaks`, `bun audit --audit-level=high`, Helm lint/template y validación del título de PR (Conventional Commits). |
@@ -50,7 +50,7 @@ asistida por script:
    Alternativa local: `bun scripts/release-prepare.mjs` (commit + tag) o
    `bun scripts/release-prepare.mjs --tag-only` tras fusionar el PR.
 3. El push del tag dispara `release.yml`: checks, imagen
-   `ghcr.io/eduardez/cervantes-compute:vX.Y.Z` y `:sha-<short>`, atestación de
+   `ghcr.io/eduardez/ventero:vX.Y.Z` y `:sha-<short>`, atestación de
    procedencia (OIDC, `push-to-registry`), SBOM SPDX y GitHub Release con
    `sbom.spdx.json` + `digest.txt` (digest `sha256:...` de la imagen).
 

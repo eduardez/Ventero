@@ -38,7 +38,7 @@
         <span class="flex h-9 w-9 items-center justify-center rounded-control bg-primary text-primary-foreground"><span class="text-base leading-none" aria-hidden="true">🍲</span></span>
         <div>
           <h1 class="font-display text-xl font-semibold tracking-tight">Ventero</h1>
-          <p class="text-xs text-muted-foreground">cervantes-compute</p>
+          <p class="text-xs text-muted-foreground">ventero</p>
         </div>
       </div>
       <p class="mb-6 text-sm text-muted-foreground">

@@ -1,14 +1,14 @@
-# File: deploy/helm/cervantes-compute/templates/configmap.yaml
-# Purpose: Non-secret runtime configuration for cervantes-compute.
+# File: deploy/helm/ventero/templates/configmap.yaml
+# Purpose: Non-secret runtime configuration for ventero.
 # Backlinks: templates/deployment.yaml, values.yaml
 # Last: 2027-01-02
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}-config
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}-config
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
 data:
   {{- range $key, $value := .Values.env }}
   {{ $key }}: {{ $value | quote }}

@@ -1,4 +1,4 @@
-# File: deploy/helm/cervantes-compute/templates/migration-job.yaml
+# File: deploy/helm/ventero/templates/migration-job.yaml
 # Purpose: Helm hook Job that applies Drizzle SQL migrations before the app
 #          rolls out (pre-install, pre-upgrade). Uses the same image, security
 #          context, and database secret refs as the Deployment.
@@ -8,10 +8,10 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}-migrate
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}-migrate
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
     app.kubernetes.io/component: migration
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
@@ -22,10 +22,10 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "cervantes-compute.selectorLabels" . | nindent 8 }}
+        {{- include "ventero.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: migration
     spec:
-      serviceAccountName: {{ include "cervantes-compute.fullname" . }}
+      serviceAccountName: {{ include "ventero.fullname" . }}
       automountServiceAccountToken: false
       restartPolicy: Never
       {{- with .Values.imagePullSecrets }}
@@ -40,7 +40,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["node", "scripts/migrate.mjs"]
           env:
-            {{- include "cervantes-compute.databaseEnv" . | nindent 12 }}
+            {{- include "ventero.databaseEnv" . | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:

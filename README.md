@@ -1,4 +1,4 @@
-# Ventero - cervantes-compute MVP
+# Ventero - ventero MVP
 
 Private platform for managing and running ML experiments on GPUs contributed by
 CervantesLabs members. Admin web console first; integration with the existing
@@ -46,7 +46,7 @@ outbox; production remains closed.
 | `contracts/` | OpenAPI contract and JSON Schema for the manifest |
 | `docs/` | Architecture, ADRs, roadmap, threat model, limitations, guides, MVP report |
 | `devlog/` | Development session log |
-| `deploy/helm/` | `cervantes-compute` chart (preparation; **do not apply** without authorization) |
+| `deploy/helm/` | `ventero` chart (preparation; **do not apply** without authorization) |
 | `deploy/compose/` | dev stack: postgres + app (simulation enabled) |
 | `examples/` | Example manifests (GPU smoke and PyTorch training) |
 | `tests/` | Vitest (28 files / 135 tests): domain, admission, nodes, simulation, Discord/OAuth offline, ClearML workers, PR runs and recovery (`run-parse`, `run-policy`, `runs-format`, `runs-service`, `runs-recovery-db`, `delivery-recovery`) |
@@ -99,4 +99,4 @@ is never contacted in tests or without authorization.
   all other documentation are English.
 
 See `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`, and
-`deploy/helm/cervantes-compute/`.
+`deploy/helm/ventero/`.

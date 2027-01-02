@@ -1,4 +1,4 @@
-# Reporte MVP — Ventero (cervantes-compute)
+# Reporte MVP — Ventero (ventero)
 
 Fecha original: 2026-12-31. Revisión de integración: 2027-01-02.
 

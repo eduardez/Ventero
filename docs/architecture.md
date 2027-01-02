@@ -1,4 +1,4 @@
-# Arquitectura — Ventero (cervantes-compute)
+# Arquitectura — Ventero (ventero)
 
 Ventero es el plano de control administrativo de experimentos ML sobre GPUs
 aportadas por miembros de CervantesLabs. PostgreSQL es la fuente de verdad;
@@ -166,7 +166,7 @@ Tablas en `src/lib/db/schema.ts`: `principals`, `workers`, `jobs`,
 - `Dockerfile`: build multi-stage Bun → runtime Node alpine con `adapter-node`.
 - `deploy/compose/docker-compose.yml`: stack dev (Postgres + app) con
   `SIMULATION_MODE=true`.
-- `deploy/helm/cervantes-compute/`: preparación de chart para K3s; no aplicar sin
+- `deploy/helm/ventero/`: preparación de chart para K3s; no aplicar sin
   autorización. `values.yaml` fija `SIMULATION_MODE: "false"` en producción.
 - Nodos Maritornes: alta por código de enrollment, certificados firmados por CA
   interna y API `/api/v1/node/*` autenticada por mTLS (enrollment, heartbeat,

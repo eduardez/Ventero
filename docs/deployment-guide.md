@@ -6,7 +6,7 @@
 ## Imagen
 
 ```bash
-docker build -t ghcr.io/eduardez/cervantes-compute:0.1.0 .
+docker build -t ghcr.io/eduardez/ventero:0.1.0 .
 ```
 
 El `Dockerfile` compila con Bun y ejecuta `build/index.js` con Node 20 en Alpine,
@@ -22,11 +22,11 @@ Servicios: `postgres:16-alpine` y `app` en `http://localhost:5173`. El compose d
 desarrollo fija `SIMULATION_MODE=true`; nunca usar esa configuración en
 producción.
 
-## Kubernetes (chart `deploy/helm/cervantes-compute`)
+## Kubernetes (chart `deploy/helm/ventero`)
 
 - `values.yaml` fija `APP_ENV=production` y `SIMULATION_MODE="false"`.
-- Secretos externos: `cervantes-compute-db`, `cervantes-compute-secrets`,
-  `cervantes-compute-node-ca` (CA interna de nodos).
+- Secretos externos: `ventero-db`, `ventero-secrets`,
+  `ventero-node-ca` (CA interna de nodos).
 - NetworkPolicies restringen ingress a ingress-nginx/monitoring y egress a DNS,
   Postgres y ClearML. No hay egress HTTPS a Discord.
 - `serviceMonitor.enabled=false` por defecto.
@@ -61,8 +61,8 @@ soportes de despacho `AMBIGUOUS` sin arrancar cómputo. Operación detallada:
 Validación local sin aplicar:
 
 ```bash
-helm lint deploy/helm/cervantes-compute
-helm template cervantes-compute deploy/helm/cervantes-compute
+helm lint deploy/helm/ventero
+helm template ventero deploy/helm/ventero
 ```
 
 ## Variables relevantes

@@ -96,7 +96,7 @@
         {/each}
       </ul>
       <div class={'mt-auto flex items-center border-t border-foreground/10 px-2 pt-2 ' + (collapsed ? 'justify-center' : 'justify-between')}>
-        {#if !collapsed}<span class="text-[11px] text-muted-foreground">cervantes-compute</span>{/if}
+        {#if !collapsed}<span class="text-[11px] text-muted-foreground">ventero</span>{/if}
         <button
           type="button"
           class="nav-tip transition-ui inline-flex h-7 w-7 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"

@@ -1,4 +1,4 @@
-# File: deploy/helm/cervantes-compute/templates/nodes-ingress.yaml
+# File: deploy/helm/ventero/templates/nodes-ingress.yaml
 # Purpose: Dedicated Ingress for the Maritornes node host (nodes.<domain>),
 #          routed to the app Service on node enroll/auth paths. Node requests
 #          are authenticated by RFC 9421 HTTP Message Signatures over HTTPS; no
@@ -12,10 +12,10 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "cervantes-compute.fullname" . }}-nodes
-  namespace: {{ include "cervantes-compute.namespace" . }}
+  name: {{ include "ventero.fullname" . }}-nodes
+  namespace: {{ include "ventero.namespace" . }}
   labels:
-    {{- include "cervantes-compute.labels" . | nindent 4 }}
+    {{- include "ventero.labels" . | nindent 4 }}
 spec:
   {{- if .Values.nodes.ingressClassName }}
   ingressClassName: {{ .Values.nodes.ingressClassName }}
@@ -23,7 +23,7 @@ spec:
   tls:
     - hosts:
         - {{ .Values.nodes.host }}
-      secretName: {{ include "cervantes-compute.nodesTlsSecret" . }}
+      secretName: {{ include "ventero.nodesTlsSecret" . }}
   rules:
     - host: {{ .Values.nodes.host }}
       http:
@@ -32,14 +32,14 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "cervantes-compute.fullname" . }}
+                name: {{ include "ventero.fullname" . }}
                 port:
                   number: {{ .Values.service.port }}
           - path: /api/v1/node
             pathType: Prefix
             backend:
               service:
-                name: {{ include "cervantes-compute.fullname" . }}
+                name: {{ include "ventero.fullname" . }}
                 port:
                   number: {{ .Values.service.port }}
 {{- end }}

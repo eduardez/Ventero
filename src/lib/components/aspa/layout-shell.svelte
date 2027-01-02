@@ -21,7 +21,7 @@
       <div class="glass-bar flex h-11 w-full max-w-5xl items-center justify-between gap-4 rounded-pill border border-foreground/10 px-4">
         <div class="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
           <Icon name="workers" class="h-4 w-4 shrink-0 text-primary" />
-          <span class="truncate">cervantes-compute</span>
+          <span class="truncate">ventero</span>
         </div>
         {#if user}<span class="truncate text-xs text-muted-foreground">{user}</span>{/if}
       </div>

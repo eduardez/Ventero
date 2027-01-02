@@ -125,7 +125,7 @@ export type GitHubIntegrationConfig = z.infer<typeof githubIntegrationConfigSche
 
 export const clearmlIntegrationConfigSchema = z.object({
   baseUrl: z.string().max(2048).default(''),
-  project: z.string().min(1).max(128).default('cervantes-compute'),
+  project: z.string().min(1).max(128).default('ventero'),
   trustedQueue: z.string().max(128).default(''),
   queueProfiles: z
     .array(

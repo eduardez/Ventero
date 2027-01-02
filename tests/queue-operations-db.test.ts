@@ -61,7 +61,7 @@ beforeAll(async () => {
         return res.end(JSON.stringify({ task: { id: 'timeout-task', name: 'stub', status: 'in_progress' } }));
       }
       if (endpoint === 'projects.get_all') {
-        return res.end(JSON.stringify({ projects: [{ id: 'proj', name: process.env.CLEARML_PROJECT ?? 'cervantes-compute' }] }));
+        return res.end(JSON.stringify({ projects: [{ id: 'proj', name: process.env.CLEARML_PROJECT ?? 'ventero' }] }));
       }
       res.statusCode = 404;
       res.end(JSON.stringify({ error: 'unknown endpoint' }));
@@ -89,7 +89,7 @@ beforeAll(async () => {
     CLEARML_API_HOST: clearmlOrigin,
     CLEARML_API_ACCESS_KEY: 'stub-access',
     CLEARML_API_SECRET_KEY: 'stub-secret',
-    CLEARML_PROJECT: 'cervantes-compute',
+    CLEARML_PROJECT: 'ventero',
   };
   for (const [key, value] of Object.entries(env)) {
     savedEnv[key] = process.env[key];

@@ -1,4 +1,4 @@
-# Changelog - Ventero (cervantes-compute)
+# Changelog - Ventero (ventero)
 
 Format: one entry per relevant change. Operational details live in `docs/` and
 `devlog/`.
@@ -28,7 +28,7 @@ Discord threads and GitHub run comments, and the `node-e2e` CI suite.
   annotated tag. A `workflow_dispatch` workflow opens the bump PR; merging and
   pushing the tag remain owner actions.
 - `release.yml` runs on `v*` tags only: checks, GHCR image
-  (`ghcr.io/eduardez/cervantes-compute:<tag>` and `:sha-<short>`), SBOM
+  (`ghcr.io/eduardez/ventero:<tag>` and `:sha-<short>`), SBOM
   (SPDX JSON), build provenance attestation, and a GitHub Release with the
   CHANGELOG notes + SBOM + `digest.txt`. Tag suffixes `-rc`/`-beta` mark
   prereleases. No workflow deploys: no kubectl/helm apply anywhere.

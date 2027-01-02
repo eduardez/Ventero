@@ -1,6 +1,6 @@
 # File: Dockerfile
 # Purpose: Multi-stage production image for Ventero (SvelteKit SSR via adapter-node).
-# Backlinks: deploy/compose/docker-compose.yml, deploy/helm/cervantes-compute/templates/deployment.yaml
+# Backlinks: deploy/compose/docker-compose.yml, deploy/helm/ventero/templates/deployment.yaml
 # Last: 2027-01-02
 
 ARG NODE_VERSION=20-alpine

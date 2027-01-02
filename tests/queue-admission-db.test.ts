@@ -69,7 +69,7 @@ beforeAll(async () => {
       res.setHeader('Content-Type', 'application/json');
       if (endpoint === 'auth.login') return res.end(JSON.stringify({ token: 'stub' }));
       if (endpoint === 'projects.get_all') {
-        return res.end(JSON.stringify({ projects: [{ id: 'stub-project', name: process.env.CLEARML_PROJECT ?? 'cervantes-compute' }] }));
+        return res.end(JSON.stringify({ projects: [{ id: 'stub-project', name: process.env.CLEARML_PROJECT ?? 'ventero' }] }));
       }
       if (endpoint === 'queues.get_queue_count_ex') {
         const counts: Record<string, number> = {};
@@ -120,7 +120,7 @@ beforeAll(async () => {
     CLEARML_API_HOST: `http://127.0.0.1:${port}`,
     CLEARML_API_ACCESS_KEY: 'stub-access',
     CLEARML_API_SECRET_KEY: 'stub-secret',
-    CLEARML_PROJECT: 'cervantes-compute',
+    CLEARML_PROJECT: 'ventero',
     GITHUB_APP_ID: '1',
     GITHUB_APP_PRIVATE_KEY_PATH: rsaKeyPath,
     GITHUB_APP_INSTALLATION_ID: '55',

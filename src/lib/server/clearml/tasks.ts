@@ -137,7 +137,7 @@ export async function createTask(
   params: CreateTaskParams,
   client: ClearMLClient = getClearMLClient()
 ): Promise<ClearMLTask> {
-  const projectName = params.project?.trim() || process.env.CLEARML_PROJECT || 'cervantes-compute';
+  const projectName = params.project?.trim() || process.env.CLEARML_PROJECT || 'ventero';
   if (!projectName) throw new ClearMLError('ClearML project name is required', 400, 'projects.create');
   const project = await getOrCreateProject(projectName, client);
   if (!project?.id) throw new ClearMLError(`ClearML project not found: ${projectName}`, 404, 'projects.get_all');
