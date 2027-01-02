@@ -29,6 +29,8 @@ DISCORD_OAUTH_REDIRECT_URI=http://localhost:5173/api/v1/auth/callback
 DISCORD_ROLE_ADMIN=<role-id-decimal>
 DISCORD_ROLE_REVIEWER=<role-id-decimal>
 DISCORD_ROLE_RESEARCHER=<role-id-decimal>
+# Admin de dashboard: IDs decimales de usuario Discord (no roles), separados por coma.
+VENTERO_ADMIN_DISCORD_IDS=<tu-user-id-decimal>
 DISCORD_INTERACTIONS_ENABLED=false
 DISCORD_PUBLIC_KEY=<64-hex>
 DISCORD_BOT_TOKEN=<bot-token>

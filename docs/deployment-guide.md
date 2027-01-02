@@ -75,7 +75,8 @@ helm template cervantes-compute deploy/helm/cervantes-compute
 | `SIMULATION_STEP_MS` | Retardo entre pasos simulados (0–60000) |
 | `VENTERO_DISABLE_SCHEDULER` | `1` desactiva pg-boss runtime |
 | `VENTERO_MFA_SECRET` | Secreto base32 TOTP para lanzamiento admin |
-| `DISCORD_CLIENT_ID/SECRET/GUILD_ID`, `DISCORD_ROLE_*` | OAuth2 y mapeo de roles; en producción su ausencia falla cerrado (sin auto-admin) |
+| `VENTERO_ADMIN_DISCORD_IDS` | Allowlist env-only (IDs decimales de usuario Discord separados por coma) que concede rol admin de dashboard tras verificar identidad OAuth2. Vacío = ningún admin. Entradas vacías, no decimales o duplicadas fallan cerrado al arrancar. No escribible desde la UI web |
+| `DISCORD_CLIENT_ID/SECRET/GUILD_ID`, `DISCORD_ROLE_*` | OAuth2 y mapeo de roles de ejecución (interacciones Discord); `DISCORD_ROLE_ADMIN` ya NO concede admin de dashboard. En producción su ausencia falla cerrado (sin auto-admin) |
 | `DISCORD_INTERACTIONS_ENABLED`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_ALLOWED_CHANNEL_IDS`, `DISCORD_SUBMISSIONS_ENABLED` | Interacciones firmadas y kill switch; solo DEV (`APP_ENV=development`) |
 | `CLEARML_API_*` | Backend de ejecución real; ausente ⇒ 503 fail-closed |
 | `MARITORNES_CA_KEY/CERT` | Material CA para certificados de nodos |

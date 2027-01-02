@@ -96,6 +96,7 @@ secrets:
     discordRoleAdmin: DISCORD_ROLE_ADMIN
     discordRoleReviewer: DISCORD_ROLE_REVIEWER
     discordRoleResearcher: DISCORD_ROLE_RESEARCHER
+    venteroAdminDiscordIds: VENTERO_ADMIN_DISCORD_IDS
     clearmlApiAccessKey: CLEARML_API_ACCESS_KEY
     clearmlApiSecretKey: CLEARML_API_SECRET_KEY
     githubAppId: GITHUB_APP_ID

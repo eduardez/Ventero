@@ -12,13 +12,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   DiscordConfigError,
+  assertAdminAllowlistConfig,
+  discordAdminAllowlist,
   discordBotConfig,
   discordOAuthConfig,
   discordRegistrationAllowlist,
   resolveEntitlements,
 } from '$lib/server/discord/config';
 import { executionMode, simulationEnabled } from '$lib/server/execution/mode';
-import { resolveDiscordRole } from '$lib/server/auth/discord';
+import { resolveDashboardRole, resolveDiscordRole } from '$lib/server/auth/discord';
 
 const baseOAuth = {
   DISCORD_CLIENT_ID: '123456789012345678',
@@ -64,6 +66,40 @@ describe('Discord OAuth config', () => {
     expect(ents.canSubmitResearch()).toBe(true);
     expect(ents.has('reviewer')).toBe(false);
     expect(ents.roleIds).toEqual(['423456789012345678', '323456789012345678', '999999999999999999']);
+  });
+
+  it('parses the env-only dashboard admin allowlist with exact string precision', () => {
+    const list = discordAdminAllowlist({
+      VENTERO_ADMIN_DISCORD_IDS: ' 1338577173702770708 , 1338577173702770709 ',
+    });
+    expect(list.ids).toEqual(['1338577173702770708', '1338577173702770709']);
+    expect(list.has('1338577173702770708')).toBe(true);
+    expect(list.has('1338577173702770709')).toBe(true);
+    expect(list.has('1338577173702770710')).toBe(false);
+    // Unset/blank fails closed: no dashboard admins.
+    expect(discordAdminAllowlist({}).ids).toEqual([]);
+    expect(assertAdminAllowlistConfig({ VENTERO_ADMIN_DISCORD_IDS: '' }).has('1338577173702770708')).toBe(false);
+  });
+
+  it('rejects invalid dashboard allowlist env (non-decimal, empty entries, duplicates)', () => {
+    for (const bad of [
+      'not-an-id',
+      '1338577173702770708,',
+      ',1338577173702770708',
+      '1338577173702770708, ,1338577173702770709',
+      '1338577173702770708,1338577173702770708',
+      '13385771737027707080.0',
+    ]) {
+      expect(() => discordAdminAllowlist({ VENTERO_ADMIN_DISCORD_IDS: bad }), bad).toThrow(DiscordConfigError);
+    }
+  });
+
+  it('resolves dashboard role from OAuth identity allowlist, never from guild roles', () => {
+    const env = { VENTERO_ADMIN_DISCORD_IDS: '1338577173702770708' };
+    expect(resolveDashboardRole('1338577173702770708', env)).toBe('admin');
+    expect(resolveDashboardRole('1338577173702770709', env)).toBe('outsider');
+    expect(resolveDashboardRole('1338577173702770708', {})).toBe('outsider');
+    expect(resolveDashboardRole('123', env)).toBe('outsider');
   });
 
   it('maps unknown roles to outsider and resolves role from env', () => {

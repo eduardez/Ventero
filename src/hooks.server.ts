@@ -15,6 +15,7 @@ import {
 import { isPrincipalSuspended } from '$lib/server/auth/rbac';
 import { assertSimulationAllowed, simulationModeEnabled } from '$lib/server/simulation-policy';
 import { startSchedulerRuntime } from '$lib/server/scheduler/runtime';
+import { assertAdminAllowlistConfig } from '$lib/server/discord/config';
 
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -43,6 +44,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 };
 
 export const init: ServerInit = async () => {
+  assertAdminAllowlistConfig();
   if (simulationModeEnabled()) assertSimulationAllowed();
   try {
     await startSchedulerRuntime();
