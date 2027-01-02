@@ -7,7 +7,7 @@
  * Last: 2027-01-01
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { workers } from '$lib/db/schema';
 import type { TrustProfile, WorkerState } from '$lib/schemas/domain';
@@ -140,16 +140,14 @@ export function clearmlReportState(
 }
 
 function mergeExistingReport(worker: WorkerRecord, report: ClearmlWorkerReport, now: Date): WorkerRecord {
-  // Link the remote identity even when no state change is needed.
-  const linked: WorkerRecord = { ...worker, clearml_worker_id: report.id };
-  if (POLICY_STATES[worker.state]) return linked;
+  if (POLICY_STATES[worker.state]) return worker;
   const state = clearmlReportState(report, now);
-  if (!state || state === worker.state) return linked;
-  return { ...linked, state };
+  if (!state || state === worker.state) return worker;
+  return { ...worker, state };
 }
 
 function discoveredWorker(report: ClearmlWorkerReport, now: Date): WorkerRecord {
-  // Remote-only workers are visible but not schedulable until explicitly approved.
+  // Remote-only workers are visible but not schedulable until explicitly adopted.
   return normalizeWorker({
     worker_id: report.id,
     name: reportName(report),
@@ -170,22 +168,22 @@ function discoveredWorker(report: ClearmlWorkerReport, now: Date): WorkerRecord 
 /**
  * Merge ClearML worker reports into the DB inventory. Pure: returns updated records,
  * never mutates or writes — persistence is the caller's job (discovery task).
- * DB rows stay authoritative for trust profile and capability; ClearML only refines state.
- * Remote-only workers become visible PENDING_APPROVAL placeholders with unknown hardware.
+ * Matching is by ClearML id only; a matching name is never identity (a host
+ * re-enrollment or a test fixture can share a name with a remote agent).
+ * DB rows stay authoritative for trust profile and capability; ClearML only
+ * refines state. Remote-only workers become visible PENDING_APPROVAL placeholders
+ * with unknown hardware; they are unlinked resources until an admin adopts them.
  */
 export function mergeClearmlReports(
   inventory: readonly WorkerRecord[],
   reports: readonly ClearmlWorkerReport[],
   now: Date = new Date(),
 ): WorkerRecord[] {
-  const byId = new Map(reports.map((report) => [report.id, report]));
-  const byName = new Map(reports.map((report) => [reportName(report), report]));
+  const byId: Record<string, ClearmlWorkerReport> = {};
+  for (const report of reports) byId[report.id] = report;
   const matched = new Set<string>();
   const merged = inventory.map((worker) => {
-    const report =
-      (worker.clearml_worker_id && byId.get(worker.clearml_worker_id)) ||
-      byName.get(worker.name) ||
-      byId.get(worker.name);
+    const report = worker.clearml_worker_id ? byId[worker.clearml_worker_id] : undefined;
     if (!report) return worker;
     matched.add(report.id);
     return mergeExistingReport(worker, report, now);
@@ -198,7 +196,13 @@ export function mergeClearmlReports(
   return merged;
 }
 
-/** Persist ClearML worker discovery: insert remote-only workers and update links/state. */
+/**
+ * Persist ClearML worker discovery. Matching is exclusively by clearml_id:
+ * a known worker only has its state refined (policy states preserved); an
+ * unknown ClearML agent is inserted as QUARANTINED, PENDING_APPROVAL with
+ * node_id null and policy.unlinked=true — an unlinked resource, never a node
+ * and never approved capacity.
+ */
 export async function syncClearmlWorkers(
   reports: readonly ClearmlWorkerReport[],
   now: Date = new Date(),
@@ -206,54 +210,58 @@ export async function syncClearmlWorkers(
   const rows = await db
     .select({
       id: workers.id,
-      name: workers.name,
       state: workers.state,
       clearml_id: workers.clearml_id,
     })
-    .from(workers);
-  const localByName = new Map(rows.map((worker) => [worker.name, worker]));
-  const merged = mergeClearmlReports(await listWorkers(), reports, now);
+    .from(workers)
+    .where(sql`${workers.clearml_id} is not null`);
+  const byClearmlId: Record<string, (typeof rows)[number]> = {};
+  for (const row of rows) if (row.clearml_id) byClearmlId[row.clearml_id] = row;
+  const seen = new Set<string>();
   let changed = 0;
   let inserted = 0;
 
-  for (const worker of merged) {
-    const existing = localByName.get(worker.name);
-    if (!existing) {
-      const insertedRows = await db
-        .insert(workers)
-        .values({
-          name: worker.name,
-          discord_role_id: `clearml:${worker.clearml_worker_id ?? worker.name}`,
-          capability: worker.capabilities,
-          trust_profile: worker.trust_profile,
-          queue: worker.queue,
-          israfel: worker.israfel,
-          gpu_type: worker.gpu_type,
-          gpu_memory_gb: worker.gpu_memory_gb,
-          supports_bf16: worker.supports_bf16,
-          clearml_id: worker.clearml_worker_id,
-          is_trusted_smoke: worker.is_trusted_smoke,
-          state: worker.state,
-        })
-        .onConflictDoNothing()
-        .returning({ id: workers.id });
-      if (insertedRows.length > 0) inserted += 1;
+  for (const report of reports) {
+    if (seen.has(report.id)) continue;
+    seen.add(report.id);
+    const existing = byClearmlId[report.id];
+    if (existing) {
+      if (POLICY_STATES[existing.state as WorkerState]) continue;
+      const state = clearmlReportState(report, now);
+      if (state && state !== existing.state) {
+        await db
+          .update(workers)
+          .set({ state, updated_at: now })
+          .where(eq(workers.id, existing.id));
+        changed += 1;
+      }
       continue;
     }
-    if (existing.state !== worker.state || existing.clearml_id !== worker.clearml_worker_id) {
-      await db
-        .update(workers)
-        .set({
-          state: worker.state,
-          clearml_id: worker.clearml_worker_id ?? null,
-          updated_at: now,
-        })
-        .where(eq(workers.id, existing.id));
-      changed += 1;
-    }
+    const discovered = discoveredWorker(report, now);
+    const insertedRows = await db
+      .insert(workers)
+      .values({
+        name: discovered.name,
+        discord_role_id: `clearml:${report.id}`,
+        capability: discovered.capabilities,
+        trust_profile: 'QUARANTINED',
+        queue: discovered.queue,
+        israfel: false,
+        gpu_type: 'unknown',
+        gpu_memory_gb: 0,
+        supports_bf16: false,
+        clearml_id: report.id,
+        node_id: null,
+        is_trusted_smoke: false,
+        state: 'PENDING_APPROVAL',
+        policy: { unlinked: true },
+      })
+      .onConflictDoNothing()
+      .returning({ id: workers.id });
+    if (insertedRows.length > 0) inserted += 1;
   }
 
-  return { total: merged.length, changed, inserted };
+  return { total: seen.size, changed, inserted };
 }
 
 /** List workers filtered by state/capability/trust. */

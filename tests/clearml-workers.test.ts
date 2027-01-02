@@ -114,13 +114,20 @@ describe('ClearML worker discovery', () => {
     });
   });
 
-  it('links existing workers even when state is unchanged and preserves policy states', () => {
-    const existing = sampleWorker({ state: 'AVAILABLE', clearml_id: null });
-    const [linked] = mergeClearmlReports([existing], [report()], sampleNow);
-    expect(linked.state).toBe('AVAILABLE');
-    expect(linked.clearml_worker_id).toBe('Israfel:gpu0');
+  it('matches only by clearml_id and preserves policy states', () => {
+    // A local worker that shares a ClearML worker's *name* is never merged:
+    // name is not identity.
+    const sameName = sampleWorker({ state: 'AVAILABLE', clearml_id: null });
+    const [untouched] = mergeClearmlReports([sameName], [report()], sampleNow);
+    expect(untouched.clearml_worker_id).toBeNull();
+    expect(untouched.worker_id).toBe(sameName.worker_id);
 
-    const paused = sampleWorker({ state: 'PAUSED', trust_profile: 'TRUSTED_SMOKE' });
+    const linked = sampleWorker({ state: 'OFFLINE', clearml_id: 'Israfel:gpu0' });
+    const [refined] = mergeClearmlReports([linked], [report()], sampleNow);
+    expect(refined.state).toBe('AVAILABLE');
+    expect(refined.clearml_worker_id).toBe('Israfel:gpu0');
+
+    const paused = sampleWorker({ state: 'PAUSED', trust_profile: 'TRUSTED_SMOKE', clearml_id: 'Israfel:gpu0' });
     const [preserved] = mergeClearmlReports([paused], [report()], sampleNow);
     expect(preserved.state).toBe('PAUSED');
     expect(preserved.trust_profile).toBe('TRUSTED_SMOKE');
