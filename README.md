@@ -5,6 +5,11 @@ CervantesLabs members. Admin web console first; integration with the existing
 ClearML OSS deployment (namespace `clearml`, chart 7.15.0, Server 2.0) through
 its API, without reinstalling or modifying the deployment.
 
+Documentation portal:
+[CervantesLabs Wiki](https://github.com/cervanteslabs/infra/wiki) (navigation)
+and canonical docs in
+[`cervanteslabs/infra/docs`](https://github.com/cervanteslabs/infra/tree/main/docs).
+
 Status: full-stack TypeScript/SvelteKit MVP with ClearML REST adapters,
 fail-closed enqueueing to ClearML-managed queues (ClearML schedules and assigns
 workers) and an explicit development-only simulation backend. Discord OAuth2
