@@ -37,6 +37,7 @@ const envValues = {
 const savedEnv: Partial<Record<keyof typeof envValues, string | undefined>> = {};
 const ACTOR = '910000000000000001';
 const OTHER_ACTOR = '910000000000000002';
+const OTHER_CHANNEL = '623456789012345678';
 
 beforeEach(() => {
   for (const [key, value] of Object.entries(envValues)) {
@@ -111,7 +112,7 @@ async function cleanup(ctx: { runId: string; tag: string }) {
   await db.$client.query('delete from config_revisions where applied_by=$1', [`vitest-${ctx.tag}`]);
 }
 
-function logsInteraction(runDisplay: string, userId: string, opts: { lines?: string; channelId?: string } = {}): DiscordInteraction {
+function logsInteraction(runDisplay: string, userId: string, opts: { lines?: string; channelId?: string; guildId?: string } = {}): DiscordInteraction {
   const options: Array<{ name: string; type: number; value?: string }> = [
     { name: 'run', type: 3, value: runDisplay },
   ];
@@ -120,7 +121,7 @@ function logsInteraction(runDisplay: string, userId: string, opts: { lines?: str
     id: `vitest-logs-${randomUUID()}`,
     application_id: envValues.DISCORD_CLIENT_ID,
     type: 2,
-    guild_id: envValues.DISCORD_GUILD_ID,
+    guild_id: opts.guildId ?? envValues.DISCORD_GUILD_ID,
     channel_id: opts.channelId ?? envValues.DISCORD_ALLOWED_CHANNEL_IDS,
     member: { user: { id: userId, username: 'tester' }, roles: [envValues.DISCORD_ROLE_RESEARCHER] },
     data: { name: 'ventero', options: [{ type: 1, name: 'logs', options }] },
@@ -187,7 +188,7 @@ describe('/ventero logs run:<id>', () => {
               {
                 id: other,
                 guildId: envValues.DISCORD_GUILD_ID,
-                channelId: envValues.DISCORD_ALLOWED_CHANNEL_IDS,
+                channelId: OTHER_CHANNEL,
                 project: other,
                 repo: 'example/other',
                 repositoryId: '999',
@@ -204,8 +205,8 @@ describe('/ventero logs run:<id>', () => {
           `vitest-${seeded.tag}-other`,
         ],
       );
-      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR);
-      const res = await handleCommand(interaction, actorFor(OTHER_ACTOR), deps);
+      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR, { channelId: OTHER_CHANNEL });
+      const res = await handleCommand(interaction, actorFor(OTHER_ACTOR, OTHER_CHANNEL), deps);
       const content = String(res.data?.content ?? '');
       expect(content).toMatch(/No such run for your project/);
       expect(content).not.toContain('step 1 ok');
@@ -219,8 +220,11 @@ describe('/ventero logs run:<id>', () => {
     if (!(await dbReady())) return ctx.skip();
     const seeded = await seed(`${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
     try {
-      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR);
-      const res = await handleCommand(interaction, actorFor(OTHER_ACTOR), deps);
+      // A genuinely different guild: the run's guild_id never matches, so
+      // visibleRun must fail closed before any project/role resolution.
+      const foreignGuild = { ...actorFor(OTHER_ACTOR), guildId: '723456789012345678' };
+      const interaction = logsInteraction(`V-LOGS-${seeded.tag}`, OTHER_ACTOR, { guildId: '723456789012345678' });
+      const res = await handleCommand(interaction, foreignGuild, deps);
       expect(String(res.data?.content ?? '')).toMatch(/No such run for your project/);
     } finally {
       await cleanup(seeded);
