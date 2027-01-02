@@ -474,6 +474,10 @@ export const runs = pgTable(
     terminal_at: timestamp('terminal_at', { withTimezone: true }),
     reconcile_owner: text('reconcile_owner'),
     reconcile_lease_until: timestamp('reconcile_lease_until', { withTimezone: true }),
+    // Declared queue selection (PR manifest queue or profile clearMlQueue) and
+    // effective max runtime cap used at admission/dispatch.
+    requested_queue: text('requested_queue'),
+    max_runtime_minutes: integer('max_runtime_minutes'),
   },
   (table) => [
     uniqueIndex('runs_active_key_unique').on(table.active_key),
@@ -571,4 +575,42 @@ export const gpuDevices = pgTable(
     discovered_at: timestamp('discovered_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('gpu_devices_node_idx').on(table.node_id)],
+);
+
+// Queue policies — researcher-declarative ClearML queue catalog. One row per
+// ClearML queue name discovered via queues.get_all; Ventero never creates or
+// deletes ClearML queues. `enabled` defaults false; `present_in_catalog=false`
+// marks a queue STALE after a sync that no longer lists it. Bindings are the
+// admission allow-list: [{ project, roles: Role[] }]. hardware_requirements is
+// informational metadata only (never used for placement).
+export const queuePolicies = pgTable('queue_policies', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  queue_name: text('queue_name').notNull().unique(),
+  clearml_queue_id: text('clearml_queue_id'),
+  enabled: boolean('enabled').notNull().default(false),
+  description: text('description').notNull().default(''),
+  hardware_requirements: jsonb('hardware_requirements').notNull().default({}),
+  project_bindings: jsonb('project_bindings').notNull().default([]),
+  present_in_catalog: boolean('present_in_catalog').notNull().default(true),
+  stale_at: timestamp('stale_at', { withTimezone: true }),
+  last_synced_at: timestamp('last_synced_at', { withTimezone: true }),
+  created_by: text('created_by').notNull().default('catalog.sync'),
+  updated_by: text('updated_by').notNull().default('catalog.sync'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Queue catalog revisions — non-secret metadata change history (enable/disable
+// and binding changes), append-only audit trail.
+export const queuePolicyRevisions = pgTable(
+  'queue_policy_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    queue_name: text('queue_name').notNull(),
+    change_type: text('change_type').notNull(),
+    changed_by: text('changed_by').notNull(),
+    summary: jsonb('summary').notNull().default({}),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('queue_policy_revisions_queue_idx').on(table.queue_name, table.created_at)],
 );

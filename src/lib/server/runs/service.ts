@@ -34,7 +34,9 @@ import {
   transitionJob,
   type JobRow,
 } from '$lib/server/jobs/service';
-import { parseManifest } from '$lib/server/jobs/manifest';
+import { parseManifest, RUNTIME_CATALOG } from '$lib/server/jobs/manifest';
+import { QUEUE_MANIFEST_PATH, parseQueueManifestYaml, type QueueManifest } from '$lib/schemas/queue-manifest';
+import { authorizeQueueSelection } from '$lib/server/queues/catalog';
 import { clearmlTransitionPath, getTask, listTasks, mapClearMlTaskStatus, stopTask } from '$lib/server/clearml/tasks';
 import { getClearMLClient, getClearMLConfig } from '$lib/server/clearml/client';
 import { readValidatedTaskMetrics } from '$lib/server/clearml/metrics';
@@ -167,6 +169,37 @@ async function resolvePr(req: AdmissionRequest, binding: RunProjectBinding): Pro
   return getGitHubClient().getPull(cfg, binding.repo, req.prNumber, req.deps?.githubFetchImpl ?? req.deps?.fetchImpl);
 }
 
+interface ResolvedQueueManifest {
+  manifest: QueueManifest | null;
+  sourceSha: string | null;
+}
+
+/**
+ * Fetch and parse `.ventero/queue.yaml` at the exact PR head SHA. Only the
+ * real ClearML path uses queues; simulation keeps profile behavior. GitHub 404
+ * means no manifest (profile queue unchanged). Other errors deny admission.
+ */
+async function resolveQueueManifest(
+  req: AdmissionRequest,
+  binding: RunProjectBinding,
+  pr: GitHubPr,
+): Promise<ResolvedQueueManifest> {
+  if (binding.executionMode !== 'clearml') return { manifest: null, sourceSha: null };
+  const cfg = getGitHubConfig();
+  if (String(cfg.installationId) !== binding.githubInstallationId) {
+    throw new Error('GitHub installation does not match this channel project.');
+  }
+  const file = await getGitHubClient().getFileAtRef(
+    cfg,
+    binding.repo,
+    QUEUE_MANIFEST_PATH,
+    pr.head.sha,
+    req.deps?.githubFetchImpl ?? req.deps?.fetchImpl,
+  );
+  if (!file) return { manifest: null, sourceSha: null };
+  return { manifest: parseQueueManifestYaml(file.content), sourceSha: pr.head.sha };
+}
+
 async function resolveTrustedProfile(binding: RunProjectBinding): Promise<RunProfile | null> {
   const profiles = await loadRunProfiles();
   return profileForBinding(binding, profiles);
@@ -255,6 +288,8 @@ async function createBlockedRun(params: {
   remediation: string | null;
   interactionId: string;
   priorRunId?: string | null;
+  requestedQueue?: string | null;
+  maxRuntimeMinutes?: number | null;
 }): Promise<typeof runs.$inferSelect> {
   const now = new Date();
   const displayId = await nextRunDisplayId();
@@ -291,6 +326,8 @@ async function createBlockedRun(params: {
         artifact_id: null,
         prior_run_id: params.priorRunId ?? null,
         thread_name: threadNameFor(displayId, params.pr.number, headSha),
+        requested_queue: params.requestedQueue ?? null,
+        max_runtime_minutes: params.maxRuntimeMinutes ?? null,
         result: {
           latest_issue: reason,
           stage: params.stage,
@@ -381,6 +418,63 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
     };
   }
 
+  let queueManifest: QueueManifest | null = null;
+  try {
+    queueManifest = (await resolveQueueManifest(req, binding, pr)).manifest;
+  } catch (e) {
+    const reason = `Queue manifest rejected: ${e instanceof Error ? e.message : String(e)}`;
+    const row = await createBlockedRun({
+      actor: acceptedActor,
+      binding,
+      pr,
+      profile,
+      repo: binding.repo,
+      admissionState: 'BLOCKED',
+      executionState: 'FAILED',
+      stage: 'queue',
+      reason,
+      remediation: `Fix ${QUEUE_MANIFEST_PATH} for the declared queue and run the command again.`,
+      interactionId: req.interactionId ?? '',
+    });
+    return { kind: 'blocked', run: row, message: `Blocked at queue: ${reason}` };
+  }
+  if (queueManifest) {
+    const requestedQueue = queueManifest.queue;
+    const runtime = RUNTIME_CATALOG[queueManifest.image];
+    const imageMismatch = !runtime || queueManifest.entrypoint !== profile!.entrypoint;
+    const authorization = await authorizeQueueSelection({
+      queueName: requestedQueue,
+      project: binding.project,
+      roles: acceptedActor.roles,
+    });
+    const reason = imageMismatch
+      ? `Queue manifest for requested queue \`${requestedQueue}\` image/entrypoint does not match the approved profile artifact.`
+      : authorization.allowed
+        ? null
+        : authorization.reason;
+    if (reason) {
+      const remediation = imageMismatch
+        ? 'Align .ventero/queue.yaml image/entrypoint with the approved profile and rerun.'
+        : `Request authorization for queue \`${requestedQueue}\` or ask an operator to review it. Never substituted.`;
+      const row = await createBlockedRun({
+        actor: acceptedActor,
+        binding,
+        pr,
+        profile,
+        repo: binding.repo,
+        admissionState: 'BLOCKED',
+        executionState: 'FAILED',
+        stage: 'queue',
+        reason,
+        remediation,
+        interactionId: req.interactionId ?? '',
+        requestedQueue,
+        maxRuntimeMinutes: queueManifest.max_runtime_minutes,
+      });
+      return { kind: 'blocked', run: row, message: `Blocked at queue: ${reason} ${remediation}`.trim() };
+    }
+  }
+
   const profileDigest = runProfileDigest(profile!);
   const activeKey = activeKeyFor({
     project: binding.project,
@@ -464,6 +558,7 @@ export async function submitRun(req: AdmissionRequest): Promise<RunOutcome> {
     prFixture: req.prFixture,
     fetchImpl: req.deps?.fetchImpl,
     githubFetchImpl: req.deps?.githubFetchImpl,
+    queueManifest,
   });
   return outcome;
 }
@@ -492,6 +587,8 @@ async function recheckBeforeDispatch(params: {
   pr: GitHubPr;
   profile: RunProfile;
   artifactId: string;
+  effectiveQueue: string;
+  queueManifest: QueueManifest | null;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true; roles: Role[] } | { ok: false; reason: string }> {
   const modeIssue = modeAllowedForBinding(params.binding);
@@ -518,6 +615,16 @@ async function recheckBeforeDispatch(params: {
   if (!(await liveProjectQuota(params.binding, params.run.id))) {
     return { ok: false, reason: 'Project quota is full.' };
   }
+  if (params.queueManifest) {
+    const authorization = await authorizeQueueSelection({
+      queueName: params.effectiveQueue,
+      project: params.binding.project,
+      roles: live.roles,
+    });
+    if (!authorization.allowed) {
+      return { ok: false, reason: authorization.reason ?? `Requested queue \`${params.effectiveQueue}\` is not authorized.` };
+    }
+  }
   return { ok: true, roles: live.roles };
 }
 
@@ -534,13 +641,18 @@ async function admitAndMaybeDispatch(params: {
   prFixture?: GitHubPr;
   fetchImpl?: typeof fetch;
   githubFetchImpl?: typeof fetch;
+  queueManifest: QueueManifest | null;
 }): Promise<RunOutcome> {
-  const { actor, binding, pr, profile } = params;
+  const { actor, binding, pr, profile, queueManifest } = params;
   const now = new Date();
   const displayId = await nextRunDisplayId();
+  const effectiveQueue = queueManifest?.queue ?? profile.clearMlQueue;
+  const effectiveMaxRuntime = queueManifest
+    ? queueManifest.max_runtime_minutes
+    : Math.min(profile.maxRuntimeMinutes, binding.budgetMinutes);
   const manifest = {
     version: 1 as const,
-    kind: 'smoke' as const,
+    kind: (effectiveMaxRuntime > 10 ? 'training' : 'smoke') as 'training' | 'smoke',
     image: 'pytorch-2-7-cuda12',
     dataset: profile.dataset,
     entrypoint: profile.entrypoint,
@@ -550,9 +662,10 @@ async function admitAndMaybeDispatch(params: {
       code_revision: profile.codeRevision,
       evaluation_contract: profile.evaluationContract,
       profile: `${profile.name}@${profile.version}`,
+      ...(queueManifest ? { queue: queueManifest.queue, queue_manifest: 'v1' } : {}),
     },
     resources: profile.resources,
-    max_runtime_minutes: Math.min(profile.maxRuntimeMinutes, binding.budgetMinutes),
+    max_runtime_minutes: effectiveMaxRuntime,
     checkpoints: [] as string[],
     outputs: [] as string[],
   };
@@ -595,6 +708,8 @@ async function admitAndMaybeDispatch(params: {
           prior_run_id: params.priorRunId,
           thread_name: threadNameFor(displayId, pr.number, pr.head.sha),
           result: {},
+          requested_queue: effectiveQueue,
+          max_runtime_minutes: effectiveMaxRuntime,
           created_at: now,
           updated_at: now,
           active_key: params.activeKey,
@@ -636,7 +751,7 @@ async function admitAndMaybeDispatch(params: {
       manifest,
       priority: 0,
       trust_profile: 'TRUSTED_SMOKE',
-      max_runtime_minutes: Math.min(profile.maxRuntimeMinutes, binding.budgetMinutes),
+      max_runtime_minutes: effectiveMaxRuntime,
       vram_gb_required: 4,
       needs_bf16: false,
       params: manifest.params,
@@ -703,6 +818,8 @@ async function admitAndMaybeDispatch(params: {
     pr: pr2,
     profile,
     artifactId: params.artifactId,
+    effectiveQueue,
+    queueManifest,
     fetchImpl: params.fetchImpl,
   });
   if (!check.ok) {
@@ -730,7 +847,7 @@ async function admitAndMaybeDispatch(params: {
   const attemptMarker = `ventero:${runId}:1`;
   try {
     // Approved profile queue: ClearML alone schedules and assigns the worker.
-    const preflight = await preflightDispatch(current, profile.clearMlQueue);
+    const preflight = await preflightDispatch(current, effectiveQueue);
     const dispatched = await dispatchJob(current, actor.userId, preflight, {
       createTask: {
         comment: `Ventero run ${admittedDisplay.display_id} · PR #${pr.number} · ${admittedDisplay.head_sha.slice(0, 7)}`,
@@ -1188,6 +1305,45 @@ export async function reconcileRuns(): Promise<{ checked: number; updated: numbe
     if (!run.job_id) continue;
     const [job] = await db.select().from(jobs).where(eq(jobs.id, run.job_id)).limit(1);
     if (!job) continue;
+    // Runtime cap enforced by Ventero reconciliation (ClearML enqueue carries no
+    // runtime limit field in this client): active ClearML runs past job
+    // expiry are stopped and finalized TIMED_OUT with an explicit reason.
+    if (
+      run.execution_mode === 'clearml' &&
+      run.task_id &&
+      run.max_runtime_minutes !== null &&
+      job.expires_at.getTime() < Date.now() &&
+      !['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT', 'INTERRUPTED', 'REJECTED'].includes(job.state)
+    ) {
+      try {
+        getClearMLConfig();
+        await stopTask(run.task_id, getClearMLClient());
+      } catch {
+        // Remote stop failed; retry on a later reconciliation pass.
+        continue;
+      }
+      let timedOutJob: JobRow = job as JobRow;
+      try {
+        if (
+          ['WAITING_FOR_RESOURCES', 'QUEUED', 'STARTING', 'RUNNING'].includes(timedOutJob.state) &&
+          timedOutJob.state !== 'TIMED_OUT'
+        ) {
+          timedOutJob = await transitionJob(timedOutJob, 'TIMED_OUT', {
+            actor: 'scheduler',
+            eventType: 'run.timeout',
+            detail: { task_id: run.task_id },
+          });
+        }
+      } catch {
+        // Job transition race; reconcile next pass.
+      }
+      await finalizeRun(run, 'TIMED_OUT', {
+        latest_issue: `Runtime cap exceeded (${run.max_runtime_minutes} minutes); stopped in ClearML.`,
+        stage: 'timeout',
+      });
+      updated += 1;
+      continue;
+    }
     if (run.execution_mode === 'simulation') {
       if (['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'].includes(job.state)) {
         const metrics = await latestMetricsForJob(job.id);

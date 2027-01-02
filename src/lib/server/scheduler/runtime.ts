@@ -28,6 +28,7 @@ import {
   type ClearMLTask,
 } from "$lib/server/clearml/tasks";
 import { listWorkers as listClearmlWorkers } from "$lib/server/clearml/workers";
+import { syncQueueCatalog } from "$lib/server/queues/catalog";
 import { syncClearmlWorkers } from "$lib/server/workers/inventory";
 import { gpuEvidenceForTask } from "$lib/server/runs/gpu";
 import { QUEUE_NAMES, registerHandler } from "./queue";
@@ -434,6 +435,19 @@ async function workerDiscovery(): Promise<void> {
     })),
   );
   await recordAuditRow("scheduler.worker_discovery", summary);
+  try {
+    const catalog = await syncQueueCatalog();
+    await recordAuditRow("scheduler.queue_catalog_sync", {
+      seen: catalog.seen,
+      added: catalog.added,
+      refreshed: catalog.refreshed,
+      marked_stale: catalog.marked_stale,
+    });
+  } catch (e) {
+    await recordAuditRow("scheduler.queue_catalog_sync", {
+      error: e instanceof Error ? e.message : String(e),
+    });
+  }
 }
 
 export async function startSchedulerRuntime(): Promise<void> {
