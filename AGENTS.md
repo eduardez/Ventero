@@ -151,3 +151,28 @@ behavior changes. Do not invent a second banner format. `drizzle/`,
   integration and the final repo check. Agents never commit, push, or trigger
   external effects.
 - Workflow detail, skill usage, and verification commands: `docs/agents.md`.
+
+## GitHub Projects and Issues (source of truth)
+
+- **GitHub is the operational source of truth** for tasks, PRDs, status,
+  priorities, implementation evidence, and acceptance. Do not keep a parallel
+  backlog in Notion or in prose; Notion holds context, decisions, and links.
+- Project: https://github.com/users/eduardez/projects/5 (Ventero Roadmap),
+  linked to `eduardez/Ventero`. PRD: Issue `#1`. Backlog: Issues `#2`–`#16`.
+- Before creating an issue, project item, or PRD, check existing issues,
+  projects, and `main` for duplicates. Reuse or update the existing item.
+- Each implementable task is an issue in this repository linked to the project,
+  with PRD/scope, dependencies, gate, priority, and acceptance criteria. PRs
+  must link their issue; commits reference it.
+- When taking a task: check it is unassigned and not in progress, claim it,
+  record base SHA, branch, agent/date, plan, and blockers; then move it to In
+  Progress (project status) and log milestones on the issue.
+- Log on the issue, in sanitized form: changes and files, decisions and reasons,
+  commands and outputs, tests not run and why, risks, migrations/compatibility/
+  rollback, and links to PRs/commits. Never paste secrets, tokens, private
+  infrastructure details, or contributor data.
+- Separate **Implemented** from **Validated**. Do not close until acceptance
+  criteria are met and verified; physical, external, or real-service checks
+  remain explicitly pending. Do not claim deployment from a merge.
+- Proposed project statuses: Backlog, Ready, In Progress, Blocked, Review,
+  Done. No invented assignees or dates.

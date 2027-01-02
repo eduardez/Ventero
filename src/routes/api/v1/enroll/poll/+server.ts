@@ -9,14 +9,14 @@
 
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { ENROLL_RATE_LIMIT, checkRateLimit, pollEnrollment } from '$lib/server/nodes/service';
+import { ENROLL_POLL_RATE_LIMIT, checkRateLimit, pollEnrollment } from '$lib/server/nodes/service';
 
 export const POST: RequestHandler = async (event) => {
   const ip =
     event.request.headers.get('cf-connecting-ip') ??
     event.request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
     event.getClientAddress();
-  if (!checkRateLimit(`enroll-poll:${ip}`, ENROLL_RATE_LIMIT)) {
+  if (!checkRateLimit(`enroll-poll:${ip}`, ENROLL_POLL_RATE_LIMIT)) {
     throw error(429, 'too many enrollment polls');
   }
   let body: unknown;

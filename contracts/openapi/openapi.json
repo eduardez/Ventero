@@ -17,9 +17,11 @@
         "in": "cookie",
         "name": "ventero_session"
       },
-      "nodeCert": {
-        "type": "mutualTLS",
-        "description": "Node certificate verified against node_credentials fingerprint"
+      "nodeSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Signature-Input",
+        "description": "RFC 9421 sig1 over (@method @target-uri host [content-digest content-length]) with ECDSA P-256 (ecdsa-p256-sha256), keyid = sha256 SPKI fingerprint, single-use nonce; see contracts/rfc9421/PROFILE.md"
       }
     }
   },
@@ -1183,7 +1185,7 @@
         "summary": "Node inventory (mTLS)",
         "security": [
           {
-            "nodeCert": []
+            "nodeSignature": []
           }
         ],
         "responses": {
@@ -1219,7 +1221,7 @@
         "summary": "Node heartbeat 8 KiB, 6/min",
         "security": [
           {
-            "nodeCert": []
+            "nodeSignature": []
           }
         ],
         "responses": {
@@ -1255,43 +1257,7 @@
         "summary": "Active attempt + generation for startup reconciliation",
         "security": [
           {
-            "nodeCert": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "ok"
-          },
-          "204": {
-            "description": "no content"
-          },
-          "401": {
-            "description": "unauthenticated"
-          },
-          "403": {
-            "description": "forbidden"
-          },
-          "409": {
-            "description": "conflict"
-          },
-          "413": {
-            "description": "too large"
-          },
-          "422": {
-            "description": "invalid"
-          },
-          "429": {
-            "description": "rate limited"
-          }
-        }
-      }
-    },
-    "/api/v1/node/renew": {
-      "post": {
-        "summary": "Renew node certificate",
-        "security": [
-          {
-            "nodeCert": []
+            "nodeSignature": []
           }
         ],
         "responses": {
@@ -1327,7 +1293,7 @@
         "summary": "Typed event batch 64 KiB / 100 samples, contiguous ACK",
         "security": [
           {
-            "nodeCert": []
+            "nodeSignature": []
           }
         ],
         "responses": {
@@ -1363,7 +1329,7 @@
         "summary": "Request signed object upload grant",
         "security": [
           {
-            "nodeCert": []
+            "nodeSignature": []
           }
         ],
         "responses": {
@@ -1431,7 +1397,7 @@
         "summary": "Finish attempt with exit code, summary, hashes",
         "security": [
           {
-            "nodeCert": []
+            "nodeSignature": []
           }
         ],
         "responses": {
@@ -1630,6 +1596,76 @@
           },
           "404": {
             "description": "run not found"
+          }
+        }
+      }
+    },
+    "/api/v1/node/rotate-key": {
+      "post": {
+        "summary": "Rotate node signing key (signed with old key)",
+        "security": [
+          {
+            "nodeSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/enroll/activate": {
+      "post": {
+        "summary": "Activate approved enrollment with proof-of-possession RFC 9421 signature",
+        "description": "Body {enroll_code, public_key_pem}; request signed with the same P-256 key (keyid == enroll_sessions.key_fingerprint).",
+        "security": [
+          {
+            "nodeSignature": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "activated"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "409": {
+            "description": "conflict"
+          },
+          "413": {
+            "description": "too large"
+          },
+          "422": {
+            "description": "invalid"
+          },
+          "429": {
+            "description": "rate limited"
           }
         }
       }

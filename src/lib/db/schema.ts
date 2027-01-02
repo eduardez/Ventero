@@ -42,7 +42,8 @@ export const workers = pgTable('workers', {
   gpu_type: text('gpu_type').notNull(),
   gpu_memory_gb: integer('gpu_memory_gb').notNull(),
   supports_bf16: boolean('supports_bf16').notNull().default(false),
-  clearml_id: text('clearml_id'),
+  clearml_id: text('clearml_id').unique(),
+  node_id: uuid('node_id').references(() => nodes.id, { onDelete: 'set null' }),
   is_trusted_smoke: boolean('is_trusted_smoke').notNull().default(false),
   state: text('state').notNull(),
   owner_discord_user_id: text('owner_discord_user_id'),
@@ -225,17 +226,30 @@ export const clearmlSync = pgTable('clearml_sync', {
   worker_id: text('worker_id'),
 });
 
-// Node credentials — certificates issued by the internal CA (mTLS identity).
+// Node credentials — RFC 9421 P-256 public keys (keyid = sha256 SPKI DER).
+// Legacy cert_* columns stay nullable for migration compat; pre-existing
+// cert-only rows cannot authenticate and require re-enrollment.
 // Revocation is checked by Ventero on every request (revoked_at), independent
 // of Cloudflare.
 export const nodeCredentials = pgTable('node_credentials', {
   id: uuid('id').primaryKey().defaultRandom(),
   worker_id: uuid('worker_id').notNull(),
-  cert_fingerprint: text('cert_fingerprint').notNull().unique(),
-  cert_pem: text('cert_pem').notNull(),
-  expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
+  cert_fingerprint: text('cert_fingerprint').unique(),
+  cert_pem: text('cert_pem'),
+  public_key_pem: text('public_key_pem'),
+  key_fingerprint: text('key_fingerprint').unique(),
+  expires_at: timestamp('expires_at', { withTimezone: true }),
+  superseded_at: timestamp('superseded_at', { withTimezone: true }),
   revoked_at: timestamp('revoked_at', { withTimezone: true }),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Single-use RFC 9421 request nonces. Atomic consumption via INSERT ... ON
+// CONFLICT DO NOTHING; expired rows are lazily deleted.
+export const nodeRequestNonces = pgTable('node_request_nonces', {
+  nonce: text('nonce').primaryKey(),
+  key_fingerprint: text('key_fingerprint').notNull(),
+  expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
 });
 
 // Enrollment sessions — single-use code, 10 minute lifetime.
@@ -528,3 +542,33 @@ export const runDispatchIntents = pgTable('run_dispatch_intents', {
 
 // Monotonic run display IDs (V-1042).
 export const runDisplaySeq = pgSequence('run_display_seq', { startWith: 1001, increment: 1 });
+
+// Physical nodes — one row per contributor machine (hostname), independent of
+// the ClearML agent(s) it runs and the GPUs it installs. Workers are ClearML
+// agents bound to a node (node_id); a worker is never a new node.
+export const nodes = pgTable('nodes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().unique(),
+  state: text('state').notNull().default('PENDING'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// GPU devices — physical accelerators keyed by hardware UUID. VRAM is stored
+// once per device (memory_mb), never per ClearML agent, so identical GPUs
+// reported by several workers are never double-counted.
+export const gpuDevices = pgTable(
+  'gpu_devices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    node_id: uuid('node_id')
+      .notNull()
+      .references(() => nodes.id, { onDelete: 'cascade' }),
+    uuid: text('uuid').unique(),
+    model: text('model').notNull().default('unknown'),
+    memory_mb: integer('memory_mb').notNull().default(0),
+    state: text('state').notNull().default('PRESENT'),
+    discovered_at: timestamp('discovered_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('gpu_devices_node_idx').on(table.node_id)],
+);
