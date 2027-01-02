@@ -51,10 +51,11 @@ Confirmed:
 
 ## Evidence on Hand
 
-- Live PostgreSQL-backed state (workers, jobs, reservations, config revisions, audit).
+- Live PostgreSQL-backed state (workers, jobs, dispatch intents, config revisions, audit).
 - Vendored OpenAPI contract for `/api/v1/**`.
-- Tests under `tests/`: 24 files / 109 tests — scheduler policy, state machine, placement, manifests, RBAC, ClearML workers, PR runs (`run-parse`, `run-policy`, `runs-format`, `runs-service`, `clearml-cancel-mapping`).
-- `bun run check` 999 files / 0 errors; `bun run lint:types` clean; `bun run build` OK (adapter-node).
+- Tests under `tests/`: 28 files / 135 tests — state machine, admission, manifests, RBAC, ClearML workers, PR runs and recovery (`run-parse`, `run-policy`, `runs-format`, `runs-service`, `runs-recovery-db`, `delivery-recovery`).
+- `bun run check` clean; `bun run lint:types` clean; `bun run build` OK (adapter-node).
+- Lab evidence (DEV only, not production): V-1187/V-1188 real chain through ClearML queue, Maritornes-supervised ClearML Agent, GPU CUDA and GitHub PR comment; signed Discord interaction exercised offline only.
 - No customer quotes, screenshots-as-brand, or fabricated metrics. Do not invent them.
 
 ## Product Principles

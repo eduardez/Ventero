@@ -3,6 +3,12 @@
 Fecha: 2027-01-01. Sin contacto con Discord, GitHub ni ClearML reales; los
 tests usan `fetch` simulado y PostgreSQL local.
 
+Nota histórica (revisión 2027-01-02): esta verificación offline corresponde al
+cierre del anexo 01. La cadena real en laboratorio se verificó después con
+GitHub App real, ClearML real y ClearML Agent supervisado por Maritornes
+(V-1187/V-1188, PR #2 sandbox); Discord real sigue pendiente y producción
+cerrada.
+
 ## Comandos ejecutados
 
 - `bun run db:generate` → `drizzle/0006_purple_pete_wisdom.sql`

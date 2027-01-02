@@ -6,12 +6,14 @@ ClearML OSS deployment (namespace `clearml`, chart 7.15.0, Server 2.0) through
 its API, without reinstalling or modifying the deployment.
 
 Status: full-stack TypeScript/SvelteKit MVP with ClearML REST adapters,
-fail-closed dispatch to ClearML-managed queues and an explicit
-development-only simulation backend. Discord OAuth2 and signed `/ventero`
-interactions are implemented for the DEV guild; production Discord interactions
-remain disabled until a pilot ADR and production configuration exist. PR
-execution runs (`/ventero run pr:<ref>`) are implemented as a DEV-only vertical
-slice with a GitHub App client and a transactional delivery outbox.
+fail-closed enqueueing to ClearML-managed queues (ClearML schedules and assigns
+workers) and an explicit development-only simulation backend. Discord OAuth2
+and signed `/ventero` interactions are implemented for the DEV guild;
+production Discord interactions remain disabled until a pilot ADR and
+production configuration exist. PR execution runs (`/ventero run pr:<ref>`)
+have a lab-validated DEV chain (V-1187/V-1188: ClearML queue, Maritornes
+supervised ClearML Agent, GitHub App comment) with a transactional delivery
+outbox; production remains closed.
 
 ## Features
 
@@ -42,7 +44,7 @@ slice with a GitHub App client and a transactional delivery outbox.
 | `deploy/helm/` | `cervantes-compute` chart (preparation; **do not apply** without authorization) |
 | `deploy/compose/` | dev stack: postgres + app (simulation enabled) |
 | `examples/` | Example manifests (GPU smoke and PyTorch training) |
-| `tests/` | Vitest (24 files / 109 tests): domain, scheduler, admission, nodes, simulation, Discord/OAuth offline, ClearML workers, PR runs (`run-parse`, `run-policy`, `runs-format`, `runs-service`, `clearml-cancel-mapping`) |
+| `tests/` | Vitest (28 files / 135 tests): domain, admission, nodes, simulation, Discord/OAuth offline, ClearML workers, PR runs and recovery (`run-parse`, `run-policy`, `runs-format`, `runs-service`, `runs-recovery-db`, `delivery-recovery`) |
 
 ## Local development
 
@@ -59,8 +61,8 @@ OAuth2 maps guild roles. Discord DEV setup, signed interactions and command
 registration are documented in `docs/discord/`; production remains blocked as
 described in that folder and `docs/deployment-guide.md`.
 
-Checks: `bun run check` (svelte-check; 999 files, 0 errors), `bun run lint:types`
-(tsc), `bun run test` (Vitest; 24 files / 109 tests), `bun run build`.
+Checks: `bun run check` (svelte-check), `bun run lint:types` (tsc),
+`bun run test` (Vitest; 28 files / 135 tests), `bun run build`.
 
 Explicit simulation (development only; `APP_ENV=production` rejects it):
 
@@ -72,8 +74,9 @@ SIMULATION_MODE=true SIMULATION_STEP_MS=200 bun run dev
 
 Login -> create job (`VALIDATING`; `/jobs/new`, `POST /api/v1/jobs`, the wizard
 and job lifecycle actions require `jobs:launch:admin`/admin capabilities) ->
-validate (`PENDING_REVIEW` + review) -> approve/dispatch to ClearML or
-simulation -> logs via SSE, events, attempts, metrics, and artifacts -> audit
+validate (`PENDING_REVIEW` + review) -> approve/dispatch (enqueue task in
+ClearML or explicit simulation; ClearML chooses the worker) -> logs via SSE,
+events, attempts, metrics, and artifacts -> audit
 and playground. Researchers have `jobs:read:own`; reviewers are read-only for
 jobs, workers, queue and audit. Discord research submissions enter only through
 the signed DEV `/ventero` boundary and create `origin=DISCORD`,

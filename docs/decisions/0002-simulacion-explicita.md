@@ -11,7 +11,8 @@ violaría fail-closed.
 ## Decisión
 
 `SIMULATION_MODE=true` activa un backend determinista local
-(`src/lib/server/simulation.ts`) que reserva un worker, crea un intento
+(`src/lib/server/simulation.ts`) que simula la colocación local para DEV,
+crea un intento
 `backend='simulation'`, progresa `QUEUED → STARTING → RUNNING → COMPLETED`
 (o `FAILED`/`TIMED_OUT` según `manifest.params`), escribe logs, métricas,
 artefactos y outbox. Con `SIMULATION_MODE` desactivado, la ausencia de ClearML

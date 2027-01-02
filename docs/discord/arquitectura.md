@@ -1,6 +1,6 @@
 # Arquitectura — Ventero × Discord
 
-## Vista actual (DEV)
+## Vista actual (DEV — sumisiones simuladas)
 
 ```mermaid
 flowchart LR
@@ -10,7 +10,7 @@ flowchart LR
   S --> ACT[Resolver actor: guild, canal, roles]
   ACT --> CMD[Comandos: ping, whoami, templates, preview, submit, jobs, status, cancel, results]
   CMD --> PG[(PostgreSQL)]
-  CMD -->|botón confirmar| COMP["handleComponent: claim atómico"]
+  CMD -->|botón confirmar| COMP["handleComponent: claim atómico del componente Discord"]
   COMP --> ROLE[Revalidar rol en vivo]
   COMP --> ADM[admitJob origin=DISCORD]
   ADM --> PG
@@ -43,6 +43,9 @@ sequenceDiagram
 ## Fronteras de seguridad
 
 - El endpoint de interacciones no usa cookies ni sesiones web.
+- El claim atómico de `discord_components` solo deduplica clics de confirmación;
+  no es un claim de ejecución: ClearML asigna el trabajo y Maritornes supervisa
+  ClearML Agent. Los PR runs usan el flujo de `docs/discord/github-clearml.md`.
 - La identidad del actor viene exclusivamente del payload firmado y se
   revalida por REST (`GET /guilds/{guild}/members/{user}`) en confirmación y
   despacho.

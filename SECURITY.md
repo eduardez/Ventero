@@ -7,9 +7,10 @@ issues for vulnerabilities.
 
 ## MVP scope
 
-- The MVP includes ClearML REST adapters, Discord OAuth2, signed DEV Discord
-  interactions, and a deterministic scheduler; it does not run real training
-  jobs without authorization.
+- The MVP includes ClearML REST adapters (ClearML owns queues and worker
+  assignment), Discord OAuth2, signed DEV Discord interactions, and a
+  deterministic local policy used only by explicit simulation; it does not run
+  real training jobs without authorization.
 - ClearML/Discord/GitHub credentials are referenced as external secrets
   (Helm/environment); never commit their values. Production Discord
   interactions are disabled until a pilot ADR and production policy exist.
@@ -17,8 +18,10 @@ issues for vulnerabilities.
 ## Known isolation limits
 
 Docker container isolation **is not sufficient** for unreviewed third-party
-code. `examples/` and high-trust profiles require human review; see
-`docs/threat-model.md` and `docs/limitations.md`.
+code. `examples/` and high-trust profiles require human review; the managed
+ClearML container keeps network, mounted `clearml.conf` and writable rootfs,
+and ClearML OSS lacks per-queue RBAC. See `docs/threat-model.md` and
+`docs/limitations.md`.
 
 ## Secrets
 
